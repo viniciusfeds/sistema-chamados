@@ -507,6 +507,7 @@ def cancelar(n, motivo: str, justificativa: str):
     if st not in (200, 201):
         raise ErroNfse("; ".join(_erros(corpo)) or f"Cancelamento recusado (HTTP {st}).", status=st)
     n.status = "cancelada"
+    n.envio_pendente_desde = None
     n.cancelada_em = datetime.now(timezone.utc).replace(tzinfo=None)
     n.motivo_cancelamento = f"{MOTIVOS_CANCELAMENTO[motivo]}: {_limpo(justificativa, 200)}"
     return n

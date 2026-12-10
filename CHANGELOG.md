@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 1.39.0 — 2026-12-10
+- **NFS-e: o e-mail ao cliente leva o PDF original do portal nacional (DANFSe)**, não mais o PDF gerado pelo
+  Nexus. Se o portal ainda não liberou o arquivo na hora da emissão, o e-mail fica aguardando e o Nexus tenta de
+  novo a cada poucos minutos, enviando sozinho quando o original sair (por até 7 dias). Vale também para a emissão
+  em lote dos contratos
+- Na tela da nota: aviso de envio pendente, botão **Enviar ao cliente** (reenvia com o original), *Tentar agora* e,
+  só se você quiser, *Enviar já com o PDF do Nexus*. A nota mostra quando foi enviada
+
 ## 1.38.0 — 2026-11-17
 - **Estoque de peças** (menu Operação → Estoque): saldo por produto do catálogo, entrada de compra (atualiza o
   custo), inventário (corrige o saldo para o contado), estoque mínimo com alerta no menu e histórico de movimentos

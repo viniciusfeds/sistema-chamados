@@ -138,6 +138,12 @@ def _laco(parar: threading.Event):
                     pagar.processar(db, _agora().date())
             except Exception as e:  # noqa: BLE001
                 log.warning("Falha ao lançar despesas recorrentes: %s", e)
+            try:                                # NFS-e esperando o DANFSe original do portal para ir ao cliente
+                from . import rotas_nfse
+                with SessionLocal() as db:
+                    rotas_nfse.enviar_pendentes(db)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Falha ao enviar NFS-e pendentes: %s", e)
             try:                                # chamados em validação sem resposta do solicitante
                 from . import validacao
                 with SessionLocal() as db:

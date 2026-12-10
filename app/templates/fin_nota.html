@@ -10,12 +10,19 @@
     {% if n.status in ('autorizada', 'cancelada') %}<a class="btn sec" href="/financeiro/notas/{{ n.id }}/pdf" target="_blank">📄 PDF (DANFSe)</a>
       <a class="btn sec" href="/financeiro/notas/{{ n.id }}/xml">⬇ XML</a>
       {% if not n.homologacao %}<a class="btn sec" href="{{ consulta }}{{ n.chave }}" target="_blank" rel="noopener">Consulta pública</a>{% endif %}{% endif %}
+    {% if n.status == 'autorizada' %}<form method="post" action="/financeiro/notas/{{ n.id }}/enviar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec" title="E-mail com o DANFSe original do portal nacional e o XML">✉ Enviar ao cliente</button></form>{% endif %}
     {% if n.status == 'rejeitada' %}<a class="btn" href="/financeiro/notas/nova?refazer={{ n.id }}">Corrigir e reenviar</a>{% endif %}
     <form method="post" action="/financeiro/notas/{{ n.id }}/consultar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec" title="Conferir na Sefin">↻ Consultar</button></form>
     <a class="btn sec" href="/financeiro/notas">Voltar</a>
   </div>
 </div>
 {% if n.erro %}<div class="card aviso-card" style="border-color:{{ '#B07000' if n.status == 'autorizada' else '#B3261E' }}">{{ n.erro }}</div>{% endif %}
+{% if n.status == 'autorizada' and n.envio_pendente_desde %}
+<div class="card aviso-card" style="border-color:#B07A00"><b>E-mail ao cliente aguardando o PDF original (DANFSe) do portal nacional.</b> O portal ainda não liberou o arquivo (tentando desde {{ n.envio_pendente_desde|local }}). O Nexus tenta de novo a cada poucos minutos e envia sozinho quando sair.
+  <form method="post" action="/financeiro/notas/{{ n.id }}/enviar" style="margin-top:8px" class="acoes-orc"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn peq sec">Tentar agora</button>
+    <button class="btn peq sec" name="pdf_nexus" value="1" onclick="return confirm('Enviar agora com o PDF gerado pelo Nexus, sem esperar o original do portal?')">Enviar já com o PDF do Nexus</button></form></div>
+{% elif n.enviada_em %}<p class="muted">Enviada ao cliente por e-mail em {{ n.enviada_em|local }}.</p>{% endif %}
 {% if n.status == 'cancelada' %}<div class="card aviso-card">Cancelada em {{ n.cancelada_em|local }} — {{ n.motivo_cancelamento }}</div>{% endif %}
 
 <div class="card">

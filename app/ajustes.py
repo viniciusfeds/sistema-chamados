@@ -190,7 +190,9 @@ SECOES = [
               "produção e a nota for recusada por “Falha no esquema XML”, escolha “Novo”.",
               opcoes={"auto": "Automático", "novo": "Novo (NT 009) nos dois ambientes", "atual": "Atual nos dois ambientes"},
               avancado=True),
-        Campo("NFSE_ENVIAR_EMAIL", "Enviar a nota por e-mail ao cliente quando autorizar", "bool"),
+        Campo("NFSE_ENVIAR_EMAIL", "Enviar a nota por e-mail ao cliente quando autorizar", "bool",
+              "Vai o PDF original do portal nacional (DANFSe) e o XML. Se o portal ainda não liberou o PDF, o Nexus "
+              "espera e envia sozinho quando sair."),
     ]),
     ("orcamentos", "Orçamentos e cobrança", "Valores padrão de cada orçamento novo (podem ser mudados em cada um).", [
         Campo("ORC_NUMERO_INICIAL", "Próximo número de orçamento", "int",

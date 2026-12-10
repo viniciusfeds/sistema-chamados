@@ -1345,6 +1345,8 @@ class NotaServico(Base):
     xml_nfse: Mapped[str | None] = mapped_column(Text, nullable=True)
     erro: Mapped[str | None] = mapped_column(Text, nullable=True)
     autorizada_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    enviada_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)         # e-mail ao cliente
+    envio_pendente_desde: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)  # esperando o DANFSe oficial
     cancelada_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     motivo_cancelamento: Mapped[str | None] = mapped_column(String(255), nullable=True)
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)

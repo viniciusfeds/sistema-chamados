@@ -1,7 +1,8 @@
 """Telas da NFS-e Nacional: emitir (avulsa, de uma conta a receber ou dos contratos do mês), consultar,
 baixar XML/PDF e cancelar."""
 import logging
-from datetime import date
+import time
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -152,26 +153,70 @@ def emitir(db, u, cf, *, valor, descricao, competencia, item=None, ctribnac="", 
     return n
 
 
-def avisar_cliente(request, n: NotaServico) -> str:
-    if n.status != "autorizada" or not config.NFSE_ENVIAR_EMAIL or n.homologacao:
+ESPERAS_DANFSE = (2, 3)            # segundos entre as tentativas de baixar o DANFSe oficial logo após autorizar
+DESISTE_APOS = timedelta(days=7)   # depois disso para de tentar sozinho (fica o botão na nota)
+
+
+def _agora_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _danfse_oficial(n, esperas=()):
+    pdf = nfse.danfse_oficial(n)
+    for seg in esperas:
+        if pdf:
+            break
+        time.sleep(seg)
+        pdf = nfse.danfse_oficial(n)
+    return pdf
+
+
+def avisar_cliente(db, n: NotaServico, manual=False, pdf_nexus=False, esperas=None) -> str:
+    """E-mail ao cliente com o DANFSe ORIGINAL do portal nacional + XML.
+
+    Se o portal ainda não liberou o PDF, o e-mail fica pendente e sai sozinho quando liberar (ver
+    enviar_pendentes) — o PDF gerado pelo Nexus só vai se o usuário pedir (pdf_nexus)."""
+    if n.status != "autorizada" or (n.homologacao and not manual) or not (manual or config.NFSE_ENVIAR_EMAIL):
         return ""
     para = (n.cliente_fiscal.email or "").strip()
-    if not para or not config.SMTP_HOST:
-        return ""
-    anexos = [(f"NFS-e_{n.numero}.xml", n.xml_nfse.encode(), "application/xml")]
-    try:
-        anexos.insert(0, (f"NFS-e_{n.numero}.pdf", nfse.danfse(n), "application/pdf"))
-    except Exception:  # noqa: BLE001
-        pass
+    if not para:
+        return " Cliente sem e-mail no cadastro: a nota não foi enviada." if manual else ""
+    if not config.SMTP_HOST:
+        return " E-mail (SMTP) não configurado: a nota não foi enviada." if manual else ""
+    pdf = _danfse_oficial(n, ESPERAS_DANFSE if esperas is None else esperas)
+    if not pdf and not pdf_nexus:
+        if not n.envio_pendente_desde:
+            n.envio_pendente_desde = _agora_utc()
+            db.commit()
+        return (" O portal nacional ainda não liberou o PDF original (DANFSe): o e-mail para o cliente sai sozinho "
+                "assim que ele estiver disponível.")
+    anexos = [(f"NFS-e_{n.numero}.pdf", pdf or nfse.danfse(n, oficial=False), "application/pdf"),
+              (f"NFS-e_{n.numero}.xml", n.xml_nfse.encode(), "application/xml")]
     texto = (f"Olá,\n\nSegue a nota fiscal de serviço nº {n.numero} de {config.EMPRESA_RAZAO or config.EMPRESA_NOME}.\n\n"
              f"Serviço: {n.descricao}\nValor: {brl(n.valor)}"
              + (f"\nISS retido: {brl(n.valor_iss)} — valor líquido {brl(n.valor_liquido)}" if n.iss_retido else "")
              + f"\n\nConsulta pública: {nfse.CONSULTA_PUBLICA}{n.chave}\n")
     try:
         enviar_email(para, f"NFS-e {n.numero} — {config.EMPRESA_NOME}", texto, anexos)
-        return f" Enviada por e-mail para {para}."
     except Exception as e:  # noqa: BLE001
         return f" (Não consegui enviar o e-mail: {e})"
+    n.enviada_em, n.envio_pendente_desde = _agora_utc(), None
+    db.commit()
+    return f" Enviada por e-mail para {para}, com o " + ("DANFSe original do portal nacional." if pdf else
+                                                        "PDF gerado pelo Nexus (o portal não liberou o original).")
+
+
+def enviar_pendentes(db) -> int:
+    """Chamado pelo laço em segundo plano: envia as notas que estavam esperando o DANFSe oficial."""
+    enviadas = 0
+    for n in db.scalars(select(NotaServico).where(NotaServico.envio_pendente_desde.is_not(None))).all():
+        if n.status != "autorizada" or _agora_utc() - n.envio_pendente_desde > DESISTE_APOS:
+            n.envio_pendente_desde = None
+            db.commit()
+            continue
+        if "DANFSe original" in avisar_cliente(db, n, manual=True, esperas=()):
+            enviadas += 1
+    return enviadas
 
 
 def _mensagem(n: NotaServico):
@@ -281,7 +326,7 @@ async def nota_emitir(request: Request, u: Usuario = Depends(so_admin), db: Sess
         flash(request, str(e), "erro")
         return voltar(volta)
     msg, tipo = _mensagem(n)
-    flash(request, msg + avisar_cliente(request, n), tipo)
+    flash(request, msg + avisar_cliente(db, n), tipo)
     return voltar(f"/financeiro/notas/{n.id}")
 
 
@@ -294,7 +339,7 @@ def notas_lote(request: Request, mes: str = Form(...), u: Usuario = Depends(so_a
         return voltar("/financeiro/notas")
     titulos = db.scalars(select(Titulo).where(Titulo.contrato_id.is_not(None), Titulo.competencia == comp.strftime("%Y-%m"),
                                               Titulo.status != "cancelado").order_by(Titulo.id)).all()
-    ok, erros, ja, sem_nf = 0, [], 0, 0
+    ok, erros, ja, sem_nf, aguardando = 0, [], 0, 0, 0
     for t in titulos:
         if nota_do_titulo(t):
             ja += 1
@@ -309,7 +354,8 @@ def notas_lote(request: Request, mes: str = Form(...), u: Usuario = Depends(so_a
                        aliquota=item.aliquota_iss if item and item.aliquota_iss is not None else None, titulo=t)
             if n.status == "autorizada":
                 ok += 1
-                avisar_cliente(request, n)
+                if "ainda não liberou" in avisar_cliente(db, n, esperas=()):
+                    aguardando += 1
             else:
                 erros.append(f"{t.cliente_fiscal.nome if t.cliente_fiscal else t.descricao}: {n.erro}")
         except nfse.ErroNfse as e:
@@ -319,6 +365,9 @@ def notas_lote(request: Request, mes: str = Form(...), u: Usuario = Depends(so_a
     else:
         msg = f"{ok} nota(s) autorizada(s)" + (f", {ja} já tinham nota" if ja else "") + (
             f", {sem_nf} de contrato sem nota fiscal (use recibo)" if sem_nf else "") + "."
+        if aguardando:
+            msg += (f" {aguardando} aguardando o PDF original do portal nacional: o e-mail ao cliente sai sozinho "
+                    "quando ele for liberado.")
         if erros:
             msg += f" {len(erros)} com problema: " + " | ".join(erros[:5])
         flash(request, msg, "erro" if erros else "ok")
@@ -355,6 +404,18 @@ def nota_consultar(request: Request, nid: int, u: Usuario = Depends(so_admin), d
         flash(request, msg, tipo)
     except (nfse.ErroNfse, OSError) as e:
         flash(request, f"Consulta falhou: {e}", "erro")
+    return voltar(f"/financeiro/notas/{nid}")
+
+
+@app.post("/financeiro/notas/{nid}/enviar", dependencies=[Depends(checar_csrf)])
+def nota_enviar(request: Request, nid: int, pdf_nexus: str = Form(""), u: Usuario = Depends(so_admin),
+                db: Session = Depends(get_db)):
+    n = _nota(db, nid)
+    if n.status != "autorizada":
+        flash(request, "Só nota autorizada pode ser enviada ao cliente.", "erro")
+    else:
+        r = avisar_cliente(db, n, manual=True, pdf_nexus=bool(pdf_nexus)).strip()
+        flash(request, r, "ok" if r.startswith("Enviada") else "aviso")
     return voltar(f"/financeiro/notas/{nid}")
 
 

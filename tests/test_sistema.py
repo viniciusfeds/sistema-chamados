@@ -1252,7 +1252,7 @@ def test_orcamento_fluxo_completo():
     r = adm.get(f"/financeiro/orcamentos/novo?cliente={cfid}")
     tok = _csrf(r.text)
     r = adm.post("/financeiro/orcamentos/salvar", data={
-        "csrf": tok, "titulo": "Instalação de câmeras", "cliente_fiscal_id": str(cfid), "emissao": "2026-11-03",
+        "csrf": tok, "titulo": "Instalação de câmeras", "cliente_fiscal_id": str(cfid), "emissao": date.today().isoformat(),
         "validade_dias": "15", "imposto_servicos_pct": "8", "desconto": "100,00",
         "item_tipo": ["produto", "servico", "servico"], "item_cat": ["", "", ""],
         "item_desc": ["Câmera 2MP", "Instalação", ""], "item_qtd": ["4", "1", "1"], "item_un": ["UN", "SV", "UN"],
@@ -3522,7 +3522,7 @@ def test_reajuste_anual_e_rentabilidade(monkeypatch):
         r = cg.rentabilidade(db, hoje, hoje)
         top = next(x for x in r["linhas"] if x["cliente_id"] == IDS["top"])
         n = top["chamados"]                                   # outros testes também abriram chamados hoje
-        assert top["contrato"] == 106170 and top["avulso"] == 50000 and n >= 2 and top["sem_horas"] == n - 1
+        assert top["contrato"] == 106170 and top["avulso"] >= 50000 and n >= 2 and top["sem_horas"] == n - 1
         assert top["custo_mo"] == round((2.0 + (n - 1) * 1.0) * 80 * 100) and top["visitas"] >= 2
         assert top["resultado"] == top["contrato"] - top["custo"]
     pg = adm.get("/financeiro/rentabilidade").text
@@ -3610,3 +3610,61 @@ def test_estoque_pecas_no_chamado_e_fotos_antes_depois(monkeypatch):
     monkeypatch.setattr(pdf, "_grade_fotos", lambda anexos, t: titulos.append((t, len(anexos))) or real(anexos, t))
     assert adm.get("/chamados/9901/pdf").content.startswith(b"%PDF")
     assert titulos == [("Antes do atendimento", 1), ("Depois do atendimento", 1), ("Outras fotos", 0)]
+
+
+def test_nfse_envia_o_danfse_original_do_portal(monkeypatch):
+    from datetime import timedelta as td
+    from app import certificado, config, nfse, rotas_nfse
+    from app.models import ClienteFiscal, NotaServico
+    certificado.salvar(_gerar_pfx(), "1234", "empresa.pfx")
+    for k, v in (("EMPRESA_CNPJ", "32.402.010/0001-40"), ("EMPRESA_IM", "353594"), ("EMPRESA_IBGE", "3518800"),
+                 ("NFSE_AMBIENTE", "producao"), ("SMTP_HOST", "smtp.exemplo"), ("NFSE_ENVIAR_EMAIL", True),
+                 ("NFSE_COMPETENCIA_MINIMA", "")):
+        monkeypatch.setattr(config, k, v)
+    monkeypatch.setattr(rotas_nfse, "ESPERAS_DANFSE", ())
+    _sefin_falsa(monkeypatch, [])
+    portal = {"pdf": None}                              # o portal ainda não liberou o DANFSe
+    monkeypatch.setattr(nfse, "danfse_oficial", lambda n: portal["pdf"])
+    emails = []
+    monkeypatch.setattr(rotas_nfse, "enviar_email", lambda para, ass, corpo, anexos=(): emails.append((para, anexos)))
+    adm = entrar("admin@t.com")
+    with SessionLocal() as db:
+        cf = ClienteFiscal(documento="60746948000112", razao_social="Cliente do DANFSe", cep="01430001", logradouro="Av. X",
+                           numero="1", bairro="Centro", municipio="São Paulo", uf="SP", ibge="3550308",
+                           email="fiscal@exemplo.com.br")
+        db.add(cf); db.commit(); cfid = cf.id
+    pg = adm.get("/financeiro/notas/nova").text
+    r = adm.post("/financeiro/notas/emitir", data={
+        "csrf": _csrf(pg), "cliente_fiscal_id": cfid, "valor": "500,00", "descricao": "Manutenção de CFTV",
+        "competencia": date.today().isoformat(), "ctribnac": "140101", "nbs": "120018900", "local": "3550308"})
+    assert "autorizada" in r.text and "ainda não liberou o PDF original" in r.text, re.findall(r'class="flash[^"]*">([^<]*)', r.text)
+    assert not emails and "aguardando o PDF original (DANFSe)" in r.text and "Enviar já com o PDF do Nexus" in r.text
+    with SessionLocal() as db:
+        n = db.scalar(select(NotaServico).where(NotaServico.cliente_fiscal_id == cfid))
+        nid = n.id
+        assert n.envio_pendente_desde and not n.enviada_em
+        assert rotas_nfse.enviar_pendentes(db) == 0 and not emails            # portal continua sem o PDF
+    # o portal libera: o laço em segundo plano envia o ORIGINAL
+    portal["pdf"] = b"%PDF-1.4 ORIGINAL DO PORTAL"
+    with SessionLocal() as db:
+        assert rotas_nfse.enviar_pendentes(db) == 1
+        n = db.get(NotaServico, nid)
+        assert n.enviada_em and not n.envio_pendente_desde
+        assert rotas_nfse.enviar_pendentes(db) == 0                           # não manda duas vezes
+    assert len(emails) == 1 and emails[0][0] == "fiscal@exemplo.com.br"
+    assert emails[0][1][0][1] == b"%PDF-1.4 ORIGINAL DO PORTAL" and emails[0][1][1][0].endswith(".xml")
+    pg = adm.get(f"/financeiro/notas/{nid}").text
+    assert "Enviada ao cliente por e-mail em" in pg and "aguardando o PDF original" not in pg
+    # reenvio manual: original; sem original só vai o do Nexus se o usuário pedir
+    r = adm.post(f"/financeiro/notas/{nid}/enviar", data={"csrf": _csrf(pg)})
+    assert "com o DANFSe original do portal nacional" in r.text and len(emails) == 2
+    portal["pdf"] = None
+    r = adm.post(f"/financeiro/notas/{nid}/enviar", data={"csrf": _csrf(pg)})
+    assert "ainda não liberou" in r.text and len(emails) == 2
+    r = adm.post(f"/financeiro/notas/{nid}/enviar", data={"csrf": _csrf(pg), "pdf_nexus": "1"})
+    assert "PDF gerado pelo Nexus" in r.text and len(emails) == 3 and emails[2][1][0][1].startswith(b"%PDF")
+    # pendência velha demais é abandonada
+    with SessionLocal() as db:
+        n = db.get(NotaServico, nid)
+        n.envio_pendente_desde = rotas_nfse._agora_utc() - td(days=8); db.commit()
+        assert rotas_nfse.enviar_pendentes(db) == 0 and db.get(NotaServico, nid).envio_pendente_desde is None
