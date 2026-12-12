@@ -3841,6 +3841,25 @@ def test_despesas_por_chamado_e_contas_pagas_pelo_inter(monkeypatch):
     with SessionLocal() as db:
         assert db.get(DespesaChamado, did_emp) is None
     assert tec.get("/financeiro/despesas-chamados", follow_redirects=False).status_code == 403
+    # comprovante: na hora do lançamento (foto) ou anexado depois (PDF)
+    r = tec.post("/chamados/6601/despesas", data={"csrf": _csrf(pt), "tipo": "estacionamento", "valor": "30,00", "quem": "eu"},
+                 files={"comprovante": ("recibo.jpg", _foto("blue"), "image/jpeg")})
+    assert "com comprovante" in r.text and "🧾 Comprovante" in r.text
+    r = adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "tipo": "pedagio", "valor": "9,00"})
+    assert "Anexar comprovante" in r.text
+    with SessionLocal() as db:
+        com, sem = db.scalars(select(DespesaChamado).where(DespesaChamado.chamado_id == cid, DespesaChamado.reembolsado_em.is_(None))
+                              .order_by(DespesaChamado.id)).all()
+        assert com.comprovante.endswith(".jpg") and sem.comprovante is None; com_id, sem_id = com.id, sem.id
+    assert tec.get(f"/despesas-chamado/{com_id}/comprovante").headers["content-type"] == "image/jpeg"
+    assert TestClient(app).get(f"/despesas-chamado/{com_id}/comprovante", follow_redirects=False).status_code in (302, 303, 401)
+    assert "Envie PDF ou foto" in adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "operacao": "anexar", "despesa_id": sem_id},
+                                           files={"comprovante": ("x.txt", b"nao e imagem", "text/plain")}).text
+    r = adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "operacao": "anexar", "despesa_id": sem_id},
+                 files={"comprovante": ("recibo.pdf", b"%PDF-1.4 recibo", "application/pdf")})
+    assert "Comprovante anexado" in r.text
+    assert adm.get(f"/despesas-chamado/{sem_id}/comprovante").content.startswith(b"%PDF")
+    assert "sem comprovante" in adm.get("/financeiro/despesas-chamados").text      # o pedágio do início não tem
 
     # ---- contas a pagar pelo Inter
     assert pagar_inter.tipo_do_codigo("34191.79001 01043.510047 91020.150008 5 84410000026000") == "boleto"

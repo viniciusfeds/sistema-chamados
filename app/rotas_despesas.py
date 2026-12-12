@@ -1,8 +1,8 @@
 """Despesas por chamado e pagamento de contas pelo Inter."""
 from datetime import date
 
-from fastapi import Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -11,6 +11,7 @@ from .auth import checar_csrf, so_admin, so_equipe
 from .db import get_db
 from .financeiro import brl, centavos, somar_meses
 from .main import _data, _int, agora, app, buscar_chamado, flash, render, tpl, voltar
+from .rotas_pagar import PASTA as PASTA_PAGAR, _salvar_arquivo
 from .models import TIPOS_DESPESA_CHAMADO, Chamado, Cliente, ContaPagar, DespesaChamado, Unidade, Usuario
 
 tpl.env.globals.update(TIPOS_DESPESA_CHAMADO=TIPOS_DESPESA_CHAMADO, pagar_inter_pode=pagar_inter.pode,
@@ -36,7 +37,7 @@ def _reemb() -> int:
 def chamado_despesa(request: Request, numero: int, operacao: str = Form("lancar"), despesa_id: str = Form(""),
                     tipo: str = Form("estacionamento"), valor: str = Form(""), data: str = Form(""),
                     descricao: str = Form(""), quem: str = Form("empresa"),
-                    u: Usuario = Depends(so_equipe), db: Session = Depends(get_db)):
+                    comprovante: UploadFile | None = File(None), u: Usuario = Depends(so_equipe), db: Session = Depends(get_db)):
     ch = buscar_chamado(db, numero, u)
     volta = f"/chamados/{numero}#despesas"
     if operacao == "remover":
@@ -47,8 +48,28 @@ def chamado_despesa(request: Request, numero: int, operacao: str = Form("lancar"
             flash(request, "Só quem lançou ou um administrador pode remover.", "erro"); return voltar(volta)
         if d.reembolsado_em:
             flash(request, "Essa despesa já foi reembolsada.", "erro"); return voltar(volta)
+        if d.comprovante:
+            (PASTA_PAGAR / d.comprovante).unlink(missing_ok=True)
         db.delete(d); db.commit()
         flash(request, "Despesa removida.")
+        return voltar(volta)
+    if operacao == "anexar":                           # comprovante enviado depois
+        d = db.get(DespesaChamado, _int(despesa_id) or 0)
+        if not d or d.chamado_id != ch.id:
+            raise HTTPException(404)
+        if u.papel != "admin" and d.autor_id != u.id:
+            flash(request, "Só quem lançou ou um administrador pode anexar.", "erro"); return voltar(volta)
+        try:
+            arq = _salvar_arquivo(comprovante)
+        except HTTPException as e:
+            flash(request, str(e.detail), "erro"); return voltar(volta)
+        if not arq:
+            flash(request, "Escolha a foto ou o PDF do comprovante.", "erro"); return voltar(volta)
+        if d.comprovante:
+            (PASTA_PAGAR / d.comprovante).unlink(missing_ok=True)
+        d.comprovante = arq
+        db.commit()
+        flash(request, "Comprovante anexado.")
         return voltar(volta)
     try:
         v = centavos(valor)
@@ -56,14 +77,28 @@ def chamado_despesa(request: Request, numero: int, operacao: str = Form("lancar"
         v = 0
     if v <= 0 or tipo not in TIPOS_DESPESA_CHAMADO:
         flash(request, "Informe o tipo e o valor da despesa.", "erro"); return voltar(volta)
+    try:
+        arq = _salvar_arquivo(comprovante)
+    except HTTPException as e:
+        flash(request, str(e.detail), "erro"); return voltar(volta)
     do_bolso = quem == "eu"
-    db.add(DespesaChamado(chamado_id=ch.id, tipo=tipo, valor=v, data=_data(data, _hoje()),
+    db.add(DespesaChamado(comprovante=arq, chamado_id=ch.id, tipo=tipo, valor=v, data=_data(data, _hoje()),
                           descricao=descricao.strip()[:200] or None, pago_por_id=u.id if do_bolso else None,
                           reembolsar=do_bolso, autor_id=u.id))
     db.commit()
-    flash(request, f"{TIPOS_DESPESA_CHAMADO[tipo]} de {brl(v)} lançado no chamado."
+    flash(request, f"{TIPOS_DESPESA_CHAMADO[tipo]} de {brl(v)} lançado no chamado" + (", com comprovante." if arq else ".")
           + (" Fica como reembolso a receber." if do_bolso else ""))
     return voltar(volta)
+
+
+@app.get("/despesas-chamado/{did}/comprovante")
+def despesa_comprovante(did: int, u: Usuario = Depends(so_equipe), db: Session = Depends(get_db)):
+    d = db.get(DespesaChamado, did)
+    if not d or not d.comprovante or not (PASTA_PAGAR / d.comprovante).exists():
+        raise HTTPException(404)
+    buscar_chamado(db, d.chamado.numero, u)            # só quem pode ver o chamado
+    return FileResponse(PASTA_PAGAR / d.comprovante,
+                        media_type="application/pdf" if d.comprovante.endswith(".pdf") else "image/jpeg")
 
 
 @app.get("/financeiro/despesas-chamados", response_class=HTMLResponse)

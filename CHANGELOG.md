@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 1.41.1 — 2026-12-11
+- Despesas do chamado: **comprovante** (foto ou PDF) em cada despesa — no lançamento (no celular dá para tirar a foto na hora)
+  ou anexado depois. O relatório Financeiro → Despesas de chamados mostra o comprovante e avisa quais estão sem
+
 ## 1.41.0 — 2026-12-11
 - **Contas a pagar pelo Banco Inter**: na conta com linha digitável de boleto ou Pix copia e cola, o botão
   *Pagar* ganhou **Aprovar e pagar pelo Inter**. O pagamento sai da conta do Inter depois da sua confirmação e a

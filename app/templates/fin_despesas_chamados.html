@@ -22,7 +22,7 @@
   <tbody>{% for d in pend %}<tr>
     <td><input type="checkbox" name="ids" value="{{ d.id }}" style="width:auto" aria-label="Reembolsado"></td>
     <td data-l="Quem pagou"><b>{{ d.pago_por.nome if d.pago_por else '—' }}</b></td><td data-l="Data">{{ d.data|data }}</td>
-    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}</td>
+    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}{% if d.comprovante %} <a class="btn peq sec" href="/despesas-chamado/{{ d.id }}/comprovante" target="_blank">🧾 Comprovante</a>{% else %}<div class="muted" style="color:#B07A00">sem comprovante</div>{% endif %}</td>
     <td data-l="Chamado"><a href="/chamados/{{ d.chamado.numero }}#despesas">{{ d.chamado.numero_fmt }}</a></td>
     <td data-l="Valor" class="valor"><b>{{ d.valor|rs }}</b></td>
   </tr>{% endfor %}</tbody></table>
@@ -43,7 +43,7 @@
     <td data-l="Data">{{ d.data|data }}</td>
     <td data-l="Chamado"><a href="/chamados/{{ d.chamado.numero }}#despesas">{{ d.chamado.numero_fmt }}</a><div class="muted">{{ d.chamado.unidade.nome }}</div></td>
     <td data-l="Cliente">{{ clientes[d.chamado.unidade.cliente_id].nome if d.chamado.unidade.cliente_id in clientes else '—' }}</td>
-    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}</td>
+    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}{% if d.comprovante %} <a class="btn peq sec" href="/despesas-chamado/{{ d.id }}/comprovante" target="_blank">🧾</a>{% else %}<div class="muted" style="color:#B07A00">sem comprovante</div>{% endif %}</td>
     <td data-l="Quem pagou">{% if d.pago_por %}{{ d.pago_por.nome }}<div class="muted">{{ ('reembolsado em ' ~ (d.reembolsado_em|data)) if d.reembolsado_em else 'a reembolsar' }}</div>{% else %}Empresa{% endif %}</td>
     <td data-l="Valor" class="valor"><b>{{ d.valor|rs }}</b></td>
   </tr>{% endfor %}</tbody>

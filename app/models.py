@@ -1577,6 +1577,7 @@ class DespesaChamado(Base):
     pago_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)   # quem pagou do bolso
     reembolsar: Mapped[bool] = mapped_column(Boolean, default=False)           # a empresa deve devolver a quem pagou
     reembolsado_em: Mapped[date | None] = mapped_column(Date, nullable=True)
+    comprovante: Mapped[str | None] = mapped_column(String(120), nullable=True)   # foto ou PDF do recibo
     autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
