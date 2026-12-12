@@ -87,6 +87,7 @@ def rentabilidade(request: Request, de: str = "", ate: str = "", u: Usuario = De
         pecas = custo_por_chamado(db, ini, fim)
     except ImportError:
         pecas = {}
-    r = cg.rentabilidade(db, ini, fim, pecas)
+    from .despesas_chamado import custo_por_chamado as _desp
+    r = cg.rentabilidade(db, ini, fim, pecas, _desp(db, ini, fim))
     meses = max((fim.year - ini.year) * 12 + fim.month - ini.month + 1, 1)
     return render(request, "fin_rentabilidade.html", u=u, r=r, ini=ini, fim=fim, meses=meses)

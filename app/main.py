@@ -480,13 +480,15 @@ def detalhe(request: Request, numero: int, u: Usuario = Depends(usuario_atual),
     pecas = estoque.pecas_do_chamado(db, ch) if u.equipe else []
     produtos_estoque = db.scalars(select(ItemCatalogo).where(ItemCatalogo.tipo == "produto", ItemCatalogo.ativo)
                                   .order_by(ItemCatalogo.descricao)).all() if u.equipe and not ch.cancelado else []
+    from . import despesas_chamado
+    despesas = despesas_chamado.do_chamado(db, ch) if u.equipe else []
     conversa = atendimento.conversa_do_chamado(ch)
     if u.equipe and any(not m.lida for m in ch.mensagens):       # a equipe abriu: respostas ficam lidas
         for m in ch.mensagens:
             m.lida = True
         db.commit()
     return render(request, "chamado.html", u=u, ch=ch, sit=sit, equip_unidade=equip_unidade, conversa=conversa,
-                  pecas=pecas, produtos_estoque=produtos_estoque,
+                  pecas=pecas, produtos_estoque=produtos_estoque, despesas=despesas,
                   tipos=tipos_chamado(db) if u.equipe else [],
                   grupos=unidades_permitidas(db, u) if u.equipe else [],
                   tecnicos=tecnicos(db) if u.equipe else [],
@@ -1887,3 +1889,4 @@ from . import rotas_atendimento  # noqa: E402,F401
 from . import rotas_contratos_gestao  # noqa: E402,F401
 from . import rotas_estoque  # noqa: E402,F401
 from . import rotas_folha  # noqa: E402,F401
+from . import rotas_despesas  # noqa: E402,F401

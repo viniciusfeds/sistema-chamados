@@ -209,8 +209,9 @@ class PixIncerto(ErroInter):
     """O pedido pode ter chegado ao banco: não dá para saber se o Pix saiu. Repetir com a MESMA idempotência."""
 
 
-def _banking(metodo, caminho, corpo=None, cab_extra=None, _tentou=False):
-    cab = {"Authorization": f"Bearer {token(escopos=ESCOPOS_PIX)}", "Content-Type": "application/json"}
+def _banking(metodo, caminho, corpo=None, cab_extra=None, _tentou=False, escopos=None):
+    escopos = escopos or ESCOPOS_PIX
+    cab = {"Authorization": f"Bearer {token(escopos=escopos)}", "Content-Type": "application/json"}
     if config.INTER_CONTA:
         cab["x-conta-corrente"] = financeiro.so_digitos(config.INTER_CONTA).lstrip("0")
     cab.update(cab_extra or {})
@@ -222,8 +223,8 @@ def _banking(metodo, caminho, corpo=None, cab_extra=None, _tentou=False):
             return json.loads(txt) if txt.strip() else {}
     except urllib.error.HTTPError as e:
         if e.code == 401 and not _tentou:
-            token(renovar=True, escopos=ESCOPOS_PIX)
-            return _banking(metodo, caminho, corpo, cab_extra, True)
+            token(renovar=True, escopos=escopos)
+            return _banking(metodo, caminho, corpo, cab_extra, True, escopos)
         if e.code >= 500 and metodo == "POST":
             raise PixIncerto(f"O Inter respondeu erro {e.code} ao receber o Pix.")
         raise _erro_http(e)
@@ -240,6 +241,24 @@ def pix_enviar(valor_centavos: int, chave: str, descricao: str, idempotencia: st
     return _banking("POST", "/pix", {"valor": round(valor_centavos / 100, 2), "descricao": _cortar(descricao, 140),
                                       "destinatario": {"tipo": "CHAVE", "chave": chave}},
                     {"x-id-idempotente": idempotencia})
+
+
+ESCOPOS_BOLETO_PAG = "pagamento-boleto.write pagamento-boleto.read"
+
+
+def pix_copia_cola(valor_centavos: int, codigo: str, descricao: str, idempotencia: str) -> dict:
+    """Paga um Pix copia e cola (QR Code) — POST /banking/v2/pix com destinatário PIX_COPIA_E_COLA."""
+    return _banking("POST", "/pix", {"valor": round(valor_centavos / 100, 2), "descricao": _cortar(descricao, 140),
+                                      "destinatario": {"tipo": "PIX_COPIA_E_COLA", "pixCopiaECola": codigo}},
+                    {"x-id-idempotente": idempotencia})
+
+
+def boleto_pagar(valor_centavos: int, linha: str, vencimento, idempotencia: str) -> dict:
+    """Paga um boleto pela linha digitável/código de barras — POST /banking/v2/pagamento.
+    Devolve {codigoTransacao, statusPagamento, quantidadeAprovadores, dataAgendamento}."""
+    return _banking("POST", "/pagamento", {"codBarraLinhaDigitavel": linha, "valorPagar": round(valor_centavos / 100, 2),
+                                            "dataVencimento": vencimento.isoformat()},
+                    {"x-id-idempotente": idempotencia}, escopos=ESCOPOS_BOLETO_PAG)
 
 
 def pix_consultar(codigo: str) -> dict:

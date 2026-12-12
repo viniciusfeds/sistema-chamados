@@ -150,6 +150,8 @@ INTER_CLIENT_ID = os.environ.get("INTER_CLIENT_ID", "")
 INTER_CLIENT_SECRET = os.environ.get("INTER_CLIENT_SECRET", "")
 INTER_CONTA = os.environ.get("INTER_CONTA", "")                         # x-conta-corrente (opcional)
 INTER_DIAS_AGENDA = int(os.environ.get("INTER_DIAS_AGENDA", "30"))      # dias após o vencimento até expirar
+PAGAR_INTER = os.environ.get("PAGAR_INTER", "0") == "1"                   # pagar contas (boleto/Pix) pelo Inter
+PAGAR_INTER_LIMITE = float(os.environ.get("PAGAR_INTER_LIMITE", "5000"))   # R$ máximo por pagamento
 FOLHA_PIX_INTER = os.environ.get("FOLHA_PIX_INTER", "0") == "1"           # pagar funcionários por Pix pelo Inter
 FOLHA_PIX_LIMITE = float(os.environ.get("FOLHA_PIX_LIMITE", "3000"))      # R$ máximo por Pix da folha
 FOLHA_PIX_LIMITE_DIA = float(os.environ.get("FOLHA_PIX_LIMITE_DIA", "10000"))  # R$ máximo por dia

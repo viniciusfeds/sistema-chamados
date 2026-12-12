@@ -226,6 +226,12 @@ SECOES = [
         Campo("HORAS_PADRAO_CHAMADO", "Horas por chamado quando não informadas", "num",
               "Usado nos chamados sem “Horas gastas” preenchidas.", minimo=0, maximo=100),
     ]),
+    ("pagarinter", "Contas a pagar pelo Inter",
+     "Pagar boletos e Pix copia e cola direto de Financeiro → Contas a pagar. A integração do Inter precisa das "
+     "permissões “Pagamento de boleto” e “Pagamento Pix”. Cada pagamento só sai depois do seu clique.", [
+        Campo("PAGAR_INTER", "Pagar contas pelo Banco Inter", "bool"),
+        Campo("PAGAR_INTER_LIMITE", "Valor máximo de cada pagamento (R$)", "num", minimo=1, maximo=1000000),
+    ]),
     ("folha", "Folha de pagamento",
      "Pagamento dos funcionários (RH → Folha). O Pix pelo Inter exige que a integração do Inter tenha a permissão "
      "“Pagamento Pix” (escopos pagamento-pix.write e pagamento-pix.read). Todo Pix só sai depois do seu clique.", [

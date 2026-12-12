@@ -285,6 +285,36 @@
   {% endif %}
 </div>
 
+{% if u.equipe %}
+<div class="card" id="despesas">
+  <h2>Despesas do atendimento{% if despesas %} <span class="muted" style="font-weight:400;font-size:.85rem">· {{ despesas|sum(attribute='valor')|rs }}</span>{% endif %}</h2>
+  {% if despesas %}
+  <table class="resp">
+    <thead><tr><th>Data</th><th>Despesa</th><th>Quem pagou</th><th class="valor">Valor</th><th></th></tr></thead>
+    <tbody>{% for d in despesas %}<tr>
+      <td data-l="Data">{{ d.data|data }}</td>
+      <td data-l="Despesa"><b>{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}</b>{% if d.descricao %} <span class="muted">{{ d.descricao }}</span>{% endif %}</td>
+      <td data-l="Quem pagou">{% if d.pago_por %}{{ d.pago_por.nome }} <span class="muted">({{ 'reembolsado' if d.reembolsado_em else 'a reembolsar' }})</span>{% else %}Empresa{% endif %}</td>
+      <td data-l="Valor" class="valor">{{ d.valor|rs }}</td>
+      <td class="acoes">{% if not d.reembolsado_em and (u.papel == 'admin' or d.autor_id == u.id) %}<form method="post" action="/chamados/{{ ch.numero }}/despesas" onsubmit="return confirm('Remover esta despesa?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="remover"><input type="hidden" name="despesa_id" value="{{ d.id }}"><button class="btn peq sec">Remover</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if not ch.cancelado %}
+  <form method="post" action="/chamados/{{ ch.numero }}/despesas" class="grid3" style="margin-top:10px;align-items:end">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="campo"><label>Despesa</label><select name="tipo">{% for k, r in TIPOS_DESPESA_CHAMADO.items() %}<option value="{{ k }}">{{ r }}</option>{% endfor %}</select></div>
+    <div class="campo"><label>Valor (R$)</label><input name="valor" inputmode="decimal" required placeholder="30,00"></div>
+    <div class="campo"><label>Data <span class="muted">(vazio = hoje)</span></label><input type="date" name="data"></div>
+    <div class="campo"><label>Quem pagou</label><select name="quem"><option value="empresa">A empresa</option><option value="eu">Eu, do meu bolso (reembolsar)</option></select></div>
+    <div class="campo"><label>Observação</label><input name="descricao" maxlength="200" placeholder="Opcional"></div>
+    <div><button class="btn sec">+ Lançar despesa</button></div>
+  </form>
+  <div class="dica">Estacionamento, pedágio e outros gastos deste atendimento. Entram no custo do chamado e na rentabilidade do cliente.</div>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if u.equipe and (pecas or produtos_estoque) %}
 <div class="card" id="pecas">
   <h2>Peças usadas</h2>

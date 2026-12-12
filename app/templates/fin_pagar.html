@@ -46,7 +46,7 @@
   </form>
 </div>
 
-<div class="card" style="padding:0;overflow:hidden">
+<div class="card" style="padding:0;overflow-x:auto">
 {% if lista %}
 <table class="resp">
   <thead><tr><th>Vencimento</th><th>Fornecedor / descrição</th><th>Cliente</th><th>Categoria</th><th class="valor">Valor</th><th>Situação</th><th></th></tr></thead>
@@ -57,10 +57,19 @@
     <td data-l="Cliente">{% if c.cliente %}<a href="/clientes/{{ c.cliente_id }}">{{ c.cliente.nome }}</a>{% else %}<span class="muted">Empresa</span>{% endif %}</td>
     <td data-l="Categoria">{{ c.categoria or '—' }}</td>
     <td data-l="Valor" class="valor"><b>{{ c.valor|rs }}</b>{% if c.status == 'pago' %}<div class="muted">pago {{ c.valor_pago|rs }}</div>{% endif %}</td>
-    <td data-l="Situação"><span class="situ {{ SITUACOES_PAGAR[sit][1] }}">{{ SITUACOES_PAGAR[sit][0] }}</span>{% if c.status == 'pago' %}<div class="muted">{{ c.pago_em|data }}{% if c.forma %} · {{ FORMAS_PAGAMENTO.get(c.forma, '') }}{% endif %}</div>{% endif %}</td>
+    <td data-l="Situação"><span class="situ {{ SITUACOES_PAGAR[sit][1] }}">{{ SITUACOES_PAGAR[sit][0] }}</span>{% if c.status == 'pago' %}<div class="muted">{{ c.pago_em|data }}{% if c.forma %} · {{ FORMAS_PAGAMENTO.get(c.forma, '') }}{% endif %}</div>{% endif %}
+      {% if pagar_inter_aguardando(c) %}<div style="max-width:260px;white-space:normal;color:#8A5A00;font-size:.85rem;margin-top:4px"><b>Inter:</b> {{ c.inter_erro or 'pagamento enviado, aguardando o banco.' }}</div>
+      <form method="post" action="/financeiro/pagar/{{ c.id }}/inter" style="margin-top:4px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="voltar_para" value="{{ request.url.path }}?{{ request.url.query }}"><button class="btn peq sec" name="operacao" value="consultar">{{ 'Consultar no Inter' if c.inter_codigo else 'Tentar de novo' }}</button></form>
+      {% elif c.status == 'aberto' and c.inter_status == 'FALHOU' %}<div style="max-width:260px;white-space:normal;color:#B3261E;font-size:.85rem;margin-top:4px">Pagamento pelo Inter não saiu: {{ c.inter_erro }}</div>{% endif %}</td>
     <td>
       {% if c.status == 'aberto' %}
       <details><summary class="btn peq">Pagar</summary>
+        {% if pagar_inter_pode(c) %}
+        <form method="post" action="/financeiro/pagar/{{ c.id }}/inter" class="baixa" style="border-bottom:1px solid var(--linha);padding-bottom:8px;margin-bottom:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="voltar_para" value="{{ request.url.path }}?{{ request.url.query }}"><input type="hidden" name="confere" value="{{ c.valor }}">
+          <button class="btn peq" name="operacao" value="pagar" onclick="return confirm('Aprovar e pagar AGORA pelo Inter?\n\n{{ (c.fornecedor or c.descricao)|replace("'", "")|replace('"', "") }}\n{{ c.valor|brl }} — {{ 'Pix copia e cola' if pagar_inter_tipo(c.codigo_pagamento) == 'pix' else 'boleto' }}\n\nO pagamento não tem volta. Confirma?')">✔ Aprovar e pagar pelo Inter</button>
+          <div class="muted" style="font-size:.8rem">{{ 'Pix copia e cola' if pagar_inter_tipo(c.codigo_pagamento) == 'pix' else 'Boleto' }} · sai da conta do Inter na hora</div></form>
+        <div class="muted" style="font-size:.8rem;margin-bottom:4px">ou registre um pagamento feito por fora:</div>
+        {% endif %}
         <form method="post" action="/financeiro/pagar/{{ c.id }}/operacao" class="baixa" enctype="multipart/form-data">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="voltar_para" value="{{ request.url.path }}?{{ request.url.query }}">
           <label>Data do pagamento</label><input type="date" name="pago_em" value="{{ hoje.isoformat() }}">

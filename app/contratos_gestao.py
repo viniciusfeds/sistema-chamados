@@ -85,7 +85,7 @@ def _visitas(ch) -> int:
     return len(dias)
 
 
-def rentabilidade(db, ini: date, fim: date, custo_pecas=None) -> dict:
+def rentabilidade(db, ini: date, fim: date, custo_pecas=None, custo_despesas=None) -> dict:
     """Por cliente: receita de contrato e avulsa no período contra o custo estimado dos chamados."""
     ch_hora, c_visita, h_padrao = config.CUSTO_HORA_TECNICO, config.CUSTO_VISITA, config.HORAS_PADRAO_CHAMADO
     linhas = {}
@@ -93,7 +93,7 @@ def rentabilidade(db, ini: date, fim: date, custo_pecas=None) -> dict:
     def linha(chave, nome, cliente_id=None):
         return linhas.setdefault(chave, {"nome": nome, "cliente_id": cliente_id, "contrato": 0, "avulso": 0,
                                          "mensal": 0, "chamados": 0, "preventivas": 0, "horas": 0.0, "visitas": 0,
-                                         "sem_horas": 0, "pecas": 0})
+                                         "sem_horas": 0, "pecas": 0, "despesas": 0})
 
     fiscais = {f.id: f for f in db.scalars(select(ClienteFiscal)).all()}
     clientes = {c.id: c for c in db.scalars(select(Cliente)).all()}
@@ -113,6 +113,7 @@ def rentabilidade(db, ini: date, fim: date, custo_pecas=None) -> dict:
     for c in db.scalars(select(Contrato).where(Contrato.ativo)).all():
         do_fiscal(c.cliente_fiscal_id)["mensal"] += c.valor
     pecas = custo_pecas or {}
+    desp = custo_despesas or {}
     for ch in db.scalars(select(Chamado).join(Unidade).where(Chamado.cancelado.is_(False), Chamado.abertura >= ini,
                                                              Chamado.abertura <= fim)
                          .options(selectinload(Chamado.acoes), selectinload(Chamado.unidade))).all():
@@ -125,11 +126,12 @@ def rentabilidade(db, ini: date, fim: date, custo_pecas=None) -> dict:
         ln["horas"] += ch.horas_gastas if ch.horas_gastas is not None else h_padrao
         ln["visitas"] += _visitas(ch)
         ln["pecas"] += pecas.get(ch.id, 0)
+        ln["despesas"] += desp.get(ch.id, 0)
     out = []
     for ln in linhas.values():
         ln["custo_mo"] = round(ln["horas"] * ch_hora * 100)
         ln["custo_visitas"] = round(ln["visitas"] * c_visita * 100)
-        ln["custo"] = ln["custo_mo"] + ln["custo_visitas"] + ln["pecas"]
+        ln["custo"] = ln["custo_mo"] + ln["custo_visitas"] + ln["pecas"] + ln["despesas"]
         ln["resultado"] = ln["contrato"] - ln["custo"]
         ln["margem"] = round(100 * ln["resultado"] / ln["contrato"], 1) if ln["contrato"] else None
         ln["por_chamado"] = round(ln["custo"] / ln["chamados"]) if ln["chamados"] else None
@@ -137,6 +139,6 @@ def rentabilidade(db, ini: date, fim: date, custo_pecas=None) -> dict:
             out.append(ln)
     out.sort(key=lambda x: (x["resultado"], x["nome"]))
     tot = {k: sum(x[k] for x in out) for k in ("contrato", "avulso", "chamados", "horas", "visitas", "custo",
-                                                 "resultado", "pecas", "sem_horas")}
+                                                 "resultado", "pecas", "despesas", "sem_horas")}
     tot["margem"] = round(100 * tot["resultado"] / tot["contrato"], 1) if tot["contrato"] else None
-    return {"linhas": out, "total": tot, "configurado": bool(ch_hora or c_visita)}
+    return {"linhas": out, "total": tot, "configurado": bool(ch_hora or c_visita)}   # noqa

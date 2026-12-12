@@ -1252,6 +1252,12 @@ class ContaPagar(Base):
     comprovante: Mapped[str | None] = mapped_column(String(120), nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
     autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    inter_idem: Mapped[str | None] = mapped_column(String(40), nullable=True)       # pagamento pelo Inter
+    inter_codigo: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    inter_tipo: Mapped[str | None] = mapped_column(String(8), nullable=True)        # boleto / pix
+    inter_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    inter_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    inter_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     cliente = relationship("Cliente")
     despesa = relationship("DespesaRecorrente")
@@ -1551,3 +1557,28 @@ class PagamentoFuncionario(Base):
     @property
     def descontos(self):
         return (self.bruto or self.valor) - self.valor
+
+
+TIPOS_DESPESA_CHAMADO = {"estacionamento": "Estacionamento", "pedagio": "Pedágio", "combustivel": "Combustível",
+                         "transporte": "Uber / transporte", "alimentacao": "Alimentação", "material": "Material comprado na rua",
+                         "outro": "Outra despesa"}
+
+
+class DespesaChamado(Base):
+    """Despesa de um atendimento (estacionamento, pedágio...). Entra no custo do chamado e na rentabilidade do cliente."""
+    __tablename__ = "chamado_despesas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chamado_id: Mapped[int] = mapped_column(ForeignKey("chamados.id", ondelete="CASCADE"), index=True)
+    tipo: Mapped[str] = mapped_column(String(15))
+    valor: Mapped[int] = mapped_column(Integer)                                # centavos
+    data: Mapped[date] = mapped_column(Date, index=True)
+    descricao: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    pago_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)   # quem pagou do bolso
+    reembolsar: Mapped[bool] = mapped_column(Boolean, default=False)           # a empresa deve devolver a quem pagou
+    reembolsado_em: Mapped[date | None] = mapped_column(Date, nullable=True)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    chamado = relationship("Chamado")
+    pago_por = relationship("Usuario", foreign_keys=[pago_por_id])

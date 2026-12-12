@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 1.41.0 — 2026-12-11
+- **Contas a pagar pelo Banco Inter**: na conta com linha digitável de boleto ou Pix copia e cola, o botão
+  *Pagar* ganhou **Aprovar e pagar pelo Inter**. O pagamento sai da conta do Inter depois da sua confirmação e a
+  conta é baixada sozinha. Se o Inter pedir aprovação no app ou agendar, a conta mostra a situação e o botão
+  *Consultar no Inter*. Tem limite por pagamento e nunca envia o mesmo pagamento duas vezes. Liga em Configurações
+  → Contas a pagar pelo Inter (exige as permissões “Pagamento de boleto” e “Pagamento Pix” na integração)
+- **Despesas por chamado**: em cada chamado, o cartão *Despesas do atendimento* registra estacionamento, pedágio,
+  combustível, transporte, alimentação, material e outros, com data, valor e quem pagou. Se o técnico pagou do
+  bolso, fica como reembolso a pagar
+- **Financeiro → Despesas de chamados**: total do período por tipo e por cliente, lista completa e os reembolsos
+  pendentes para marcar como pagos. As despesas entram no custo do chamado na Rentabilidade por cliente
+
 ## 1.40.0 — 2026-12-11
 - **Folha de pagamento** (RH → Folha de pagamento): no funcionário entram o salário, o dia do pagamento e a chave
   Pix. A folha do mês mostra salário, adiantamentos em aberto e o valor a pagar (ex.: R$ 2.000 − vales de R$ 300 e

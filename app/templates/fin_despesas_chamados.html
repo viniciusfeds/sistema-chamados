@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import abas_financeiro with context %}
+{% block titulo %}Despesas de chamados{% endblock %}
+{% block conteudo %}
+{{ abas_financeiro('despesas') }}
+<div class="cab"><div><h1>Despesas de chamados</h1>
+  <div class="muted">Estacionamento, pedágio e outros gastos lançados nos atendimentos de {{ ini|data }} a {{ fim|data }} · total {{ total|rs }}</div></div></div>
+<div class="card">
+  <form class="filtros" method="get">
+    <div><label for="de">De</label><input type="date" id="de" name="de" value="{{ ini.isoformat() }}"></div>
+    <div><label for="ate">Até</label><input type="date" id="ate" name="ate" value="{{ fim.isoformat() }}"></div>
+    <div><label for="cliente">Cliente</label><select id="cliente" name="cliente"><option value="">Todos</option>{% for c in clientes.values() %}<option value="{{ c.id }}" {{ 'selected' if f_cliente == c.id }}>{{ c.nome }}</option>{% endfor %}</select></div>
+    <div><button class="btn">Ver</button></div>
+  </form>
+</div>
+{% if pend %}
+<form class="card" method="post" action="/financeiro/despesas-chamados/reembolsar" style="border-left:4px solid #B07A00">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 style="margin-top:0">Reembolsos a pagar <span class="muted" style="font-weight:400;font-size:.85rem">· {{ pend|sum(attribute='valor')|rs }}</span></h2>
+  <p class="dica" style="margin-top:0">Despesas que alguém da equipe pagou do próprio bolso. Marque as que você já devolveu.</p>
+  <table class="resp"><thead><tr><th></th><th>Quem pagou</th><th>Data</th><th>Despesa</th><th>Chamado</th><th class="valor">Valor</th></tr></thead>
+  <tbody>{% for d in pend %}<tr>
+    <td><input type="checkbox" name="ids" value="{{ d.id }}" style="width:auto" aria-label="Reembolsado"></td>
+    <td data-l="Quem pagou"><b>{{ d.pago_por.nome if d.pago_por else '—' }}</b></td><td data-l="Data">{{ d.data|data }}</td>
+    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}</td>
+    <td data-l="Chamado"><a href="/chamados/{{ d.chamado.numero }}#despesas">{{ d.chamado.numero_fmt }}</a></td>
+    <td data-l="Valor" class="valor"><b>{{ d.valor|rs }}</b></td>
+  </tr>{% endfor %}</tbody></table>
+  <button class="btn" style="margin-top:8px">Marcar como reembolsadas</button>
+</form>
+{% endif %}
+{% if lista %}
+<div class="grid3">
+  <div class="card"><h2 style="margin-top:0">Por tipo</h2>{% for t, v in por_tipo %}<div style="display:flex;justify-content:space-between;padding:3px 0"><span>{{ TIPOS_DESPESA_CHAMADO[t] }}</span><b>{{ v|rs }}</b></div>{% endfor %}</div>
+  <div class="card" style="grid-column:span 2"><h2 style="margin-top:0">Por cliente</h2>{% for cid, v in por_cliente[:10] %}<div style="display:flex;justify-content:space-between;padding:3px 0"><span>{{ clientes[cid].nome if cid in clientes else 'Sem cliente' }}</span><b>{{ v|rs }}</b></div>{% endfor %}</div>
+</div>
+{% endif %}
+<div class="card" style="padding:0;overflow-x:auto">
+{% if lista %}
+<table class="resp">
+  <thead><tr><th>Data</th><th>Chamado</th><th>Cliente</th><th>Despesa</th><th>Quem pagou</th><th class="valor">Valor</th></tr></thead>
+  <tbody>{% for d in lista %}<tr>
+    <td data-l="Data">{{ d.data|data }}</td>
+    <td data-l="Chamado"><a href="/chamados/{{ d.chamado.numero }}#despesas">{{ d.chamado.numero_fmt }}</a><div class="muted">{{ d.chamado.unidade.nome }}</div></td>
+    <td data-l="Cliente">{{ clientes[d.chamado.unidade.cliente_id].nome if d.chamado.unidade.cliente_id in clientes else '—' }}</td>
+    <td data-l="Despesa">{{ TIPOS_DESPESA_CHAMADO[d.tipo] }}{% if d.descricao %}<div class="muted">{{ d.descricao }}</div>{% endif %}</td>
+    <td data-l="Quem pagou">{% if d.pago_por %}{{ d.pago_por.nome }}<div class="muted">{{ ('reembolsado em ' ~ (d.reembolsado_em|data)) if d.reembolsado_em else 'a reembolsar' }}</div>{% else %}Empresa{% endif %}</td>
+    <td data-l="Valor" class="valor"><b>{{ d.valor|rs }}</b></td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted" style="padding:16px">Nenhuma despesa lançada no período. As despesas são lançadas dentro de cada chamado, em “Despesas do atendimento”.</p>{% endif %}
+</div>
+{% endblock %}

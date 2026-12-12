@@ -1408,6 +1408,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
 class _InterFalso(BaseHTTPRequestHandler):
     pedidos, pagos, n = [], set(), 0
     pix, pix_liberado, pix_cai, pix_retorno, pix_status = {}, True, False, "PROCESSADO", "PAGO"
+    boletos, boleto_resp = [], {"statusPagamento": "PROCESSADO", "quantidadeAprovadores": 0}
 
     def _json(self, obj, code=200):
         b = _json.dumps(obj).encode()
@@ -1427,6 +1428,8 @@ class _InterFalso(BaseHTTPRequestHandler):
                 if not _InterFalso.pix_liberado:
                     return self._json({"error": "invalid_scope"}, 400)
                 return self._json({"access_token": "TOKPIX", "expires_in": 3600})
+            if "pagamento-boleto.write" in corpo:
+                return self._json({"access_token": "TOKBOL", "expires_in": 3600})
             assert "boleto-cobranca.write" in corpo
             return self._json({"access_token": "TOK", "expires_in": 3600})
         if self.path == "/banking/v2/pix":
@@ -1438,6 +1441,10 @@ class _InterFalso(BaseHTTPRequestHandler):
             if idem not in _InterFalso.pix:                      # mesma idempotência = mesmo Pix
                 _InterFalso.pix[idem] = {"cod": f"pix-{len(_InterFalso.pix) + 1}", "corpo": _json.loads(corpo)}
             return self._json({"tipoRetorno": _InterFalso.pix_retorno, "codigoSolicitacao": _InterFalso.pix[idem]["cod"]})
+        if self.path == "/banking/v2/pagamento":
+            assert self.headers.get("Authorization") == "Bearer TOKBOL" and self.headers.get("x-id-idempotente")
+            _InterFalso.boletos.append(_json.loads(corpo))
+            return self._json(dict({"codigoTransacao": f"bol-{len(_InterFalso.boletos)}"}, **_InterFalso.boleto_resp))
         assert self.headers.get("Authorization") == "Bearer TOK"
         if self.path == "/cobranca/v3/cobrancas":
             _InterFalso.n += 1
@@ -3794,5 +3801,109 @@ def test_folha_de_pagamento_adiantamentos_e_pix_inter(monkeypatch):
         assert "NÃO saiu" in adm.post(f"/rh/folha/{xid}/consultar", data={"csrf": tok}).text
         # técnico não entra na folha
         assert entrar("tec@t.com").get("/rh/folha", follow_redirects=False).status_code == 403
+    finally:
+        srv.shutdown()
+
+
+def test_despesas_por_chamado_e_contas_pagas_pelo_inter(monkeypatch):
+    from app import config, contratos_gestao as cg, despesas_chamado as dc, inter, pagar_inter
+    from app.models import Chamado, ContaPagar, DespesaChamado
+    hoje = date.today()
+    adm, tec = entrar("admin@t.com"), entrar("tec@t.com")
+    with SessionLocal() as db:
+        ch = Chamado(numero=6601, unidade_id=IDS["torre"], titulo="Visita", assunto="Visita técnica", problema="p", abertura=hoje)
+        db.add(ch); db.commit(); cid = ch.id
+    # ---- despesas do atendimento
+    pg = adm.get("/chamados/6601").text
+    assert "Despesas do atendimento" in pg and "Estacionamento" in pg
+    assert "Informe o tipo e o valor" in adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "tipo": "estacionamento", "valor": "0"}).text
+    r = adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "tipo": "estacionamento", "valor": "30,00", "quem": "empresa"})
+    assert "Estacionamento de R$ 30,00 lançado" in r.text
+    pt = tec.get("/chamados/6601").text
+    r = tec.post("/chamados/6601/despesas", data={"csrf": _csrf(pt), "tipo": "pedagio", "valor": "12,50", "quem": "eu", "descricao": "Dutra"})
+    assert "reembolso a receber" in r.text and "a reembolsar" in r.text
+    with SessionLocal() as db:
+        ds = dc.do_chamado(db, db.get(Chamado, cid))
+        assert [(d.tipo, d.valor, d.reembolsar) for d in ds] == [("estacionamento", 3000, False), ("pedagio", 1250, True)]
+        assert dc.custo_por_chamado(db, hoje, hoje)[cid] == 4250 and dc.a_reembolsar(db) == 1
+        top = next(x for x in cg.rentabilidade(db, hoje, hoje, None, dc.custo_por_chamado(db, hoje, hoje))["linhas"]
+                   if x["cliente_id"] == IDS["top"])
+        assert top["despesas"] >= 4250 and top["custo"] >= 4250
+        did_emp, did_tec = ds[0].id, ds[1].id
+    # técnico não remove a despesa que outro lançou
+    assert "Só quem lançou" in tec.post("/chamados/6601/despesas", data={"csrf": _csrf(pt), "operacao": "remover", "despesa_id": did_emp}).text
+    rel = adm.get("/financeiro/despesas-chamados").text
+    assert "Reembolsos a pagar" in rel and "Pedágio" in rel and "Por cliente" in rel and "R$ 42,50" in rel
+    r = adm.post("/financeiro/despesas-chamados/reembolsar", data={"csrf": _csrf(rel), "ids": [str(did_tec)]})
+    assert "1 despesa(s) marcada(s) como reembolsada(s): R$ 12,50" in r.text and "Reembolsos a pagar" not in r.text
+    assert "já foi reembolsada" in adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "operacao": "remover", "despesa_id": did_tec}).text
+    adm.post("/chamados/6601/despesas", data={"csrf": _csrf(pg), "operacao": "remover", "despesa_id": did_emp})
+    with SessionLocal() as db:
+        assert db.get(DespesaChamado, did_emp) is None
+    assert tec.get("/financeiro/despesas-chamados", follow_redirects=False).status_code == 403
+
+    # ---- contas a pagar pelo Inter
+    assert pagar_inter.tipo_do_codigo("34191.79001 01043.510047 91020.150008 5 84410000026000") == "boleto"
+    assert pagar_inter.tipo_do_codigo("00020126580014br.gov.bcb.pix0136a1b2c3d4-0000-0000-0000-000000000000520400005303986") == "pix"
+    assert pagar_inter.tipo_do_codigo("chave@exemplo.com") is None
+    srv = HTTPServer(("127.0.0.1", 0), _InterFalso)
+    _th.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(inter, "URL_BASE_TESTE", f"http://127.0.0.1:{srv.server_port}")
+    for k, v in (("INTER_ATIVO", True), ("INTER_CLIENT_ID", "cid"), ("INTER_CLIENT_SECRET", "cs"),
+                 ("PAGAR_INTER", False), ("PAGAR_INTER_LIMITE", 5000.0)):
+        monkeypatch.setattr(config, k, v)
+    inter._token.update(valor=None, expira=0); inter._tokens.clear()
+    _InterFalso.pix.clear(); _InterFalso.boletos.clear()
+    _InterFalso.pix_liberado, _InterFalso.pix_cai, _InterFalso.pix_retorno, _InterFalso.pix_status = True, False, "PROCESSADO", "PAGO"
+    _InterFalso.boleto_resp = {"statusPagamento": "PROCESSADO", "quantidadeAprovadores": 0}
+    linha = "34191790010104351004791020150008584410000026000"
+    qr = "00020126580014br.gov.bcb.pix0136a1b2c3d4-0000-0000-0000-000000000000520400005303986540510.005802BR6304ABCD"
+    try:
+        with SessionLocal() as db:
+            b1 = ContaPagar(descricao="Internet do cliente", fornecedor="Vivo", valor=26000, vencimento=hoje,
+                            codigo_pagamento=linha, cliente_id=IDS["top"])
+            b2 = ContaPagar(descricao="Material", fornecedor="Loja do QR", valor=1000, vencimento=hoje, codigo_pagamento=qr)
+            b3 = ContaPagar(descricao="Aluguel", fornecedor="Imobiliária", valor=800000, vencimento=hoje, codigo_pagamento=linha)
+            b4 = ContaPagar(descricao="Sem código", valor=5000, vencimento=hoje)
+            db.add_all([b1, b2, b3, b4]); db.commit()
+            i1, i2, i3, i4 = b1.id, b2.id, b3.id, b4.id
+        pg = adm.get("/financeiro/pagar").text
+        assert "Aprovar e pagar pelo Inter" not in pg                                   # desligado
+        tok = _csrf(pg)
+        assert "está desligado" in adm.post(f"/financeiro/pagar/{i1}/inter", data={"csrf": tok}).text
+        monkeypatch.setattr(config, "PAGAR_INTER", True)
+        pg = adm.get("/financeiro/pagar").text
+        assert pg.count("Aprovar e pagar pelo Inter") == 3                               # b4 não tem código
+        assert "valor da conta mudou" in adm.post(f"/financeiro/pagar/{i1}/inter", data={"csrf": tok, "confere": "1"}).text
+        assert "passa do limite" in adm.post(f"/financeiro/pagar/{i3}/inter", data={"csrf": tok}).text
+        assert "linha digitável do boleto ou o Pix" in adm.post(f"/financeiro/pagar/{i4}/inter", data={"csrf": tok}).text
+        # boleto processado → baixa automática
+        r = adm.post(f"/financeiro/pagar/{i1}/inter", data={"csrf": tok, "confere": "26000"})
+        assert "Pago pelo Inter: Vivo" in r.text
+        assert _InterFalso.boletos == [{"codBarraLinhaDigitavel": linha, "valorPagar": 260.0, "dataVencimento": hoje.isoformat()}]
+        with SessionLocal() as db:
+            c = db.get(ContaPagar, i1)
+            assert c.status == "pago" and c.valor_pago == 26000 and c.forma == "boleto" and c.inter_codigo == "bol-1"
+        assert "não está em aberto" in adm.post(f"/financeiro/pagar/{i1}/inter", data={"csrf": tok}).text
+        # Pix copia e cola que precisa de aprovação no app; depois a consulta dá a baixa
+        _InterFalso.pix_retorno = "APROVACAO"
+        r = adm.post(f"/financeiro/pagar/{i2}/inter", data={"csrf": tok})
+        assert "falta a sua aprovação no app" in r.text and "Consultar no Inter" in r.text
+        corpo = list(_InterFalso.pix.values())[0]["corpo"]
+        assert corpo["destinatario"] == {"tipo": "PIX_COPIA_E_COLA", "pixCopiaECola": qr} and corpo["valor"] == 10.0
+        assert "já foi enviado ao Inter" in adm.post(f"/financeiro/pagar/{i2}/inter", data={"csrf": tok}).text
+        assert len(_InterFalso.pix) == 1
+        adm.post(f"/financeiro/pagar/{i2}/inter", data={"csrf": tok, "operacao": "consultar"})
+        with SessionLocal() as db:
+            assert db.get(ContaPagar, i2).status == "pago" and db.get(ContaPagar, i2).forma == "pix"
+        # boleto que fica esperando aprovador: continua em aberto, sem novo envio
+        monkeypatch.setattr(config, "PAGAR_INTER_LIMITE", 10000.0)
+        _InterFalso.boleto_resp = {"statusPagamento": "EMITIDO", "quantidadeAprovadores": 1}
+        r = adm.post(f"/financeiro/pagar/{i3}/inter", data={"csrf": tok})
+        assert "falta a sua aprovação" in r.text
+        r = adm.post(f"/financeiro/pagar/{i3}/inter", data={"csrf": tok, "operacao": "consultar"})
+        assert "Confira no extrato" in r.text and len(_InterFalso.boletos) == 2
+        with SessionLocal() as db:
+            assert db.get(ContaPagar, i3).status == "aberto"
     finally:
         srv.shutdown()
