@@ -77,6 +77,7 @@
       <a href="/rh" class="{{ 'ativo' if p == '/rh' }}"><span>Ponto do dia</span></a>
       <a href="/rh/ponto" class="{{ 'ativo' if p.startswith('/rh/ponto') }}"><span>Espelho de ponto</span></a>
       <a href="/rh/ajustes" class="{{ 'ativo' if p.startswith('/rh/ajustes') }}"><span>Ajustes</span></a>
+      <a href="/rh/folha" class="{{ 'ativo' if p.startswith('/rh/folha') }}"><span>Folha de pagamento</span>{% set nfo = folha_a_pagar() %}{% if nfo %}<b class="badge-alerta" title="Salários a pagar">{{ nfo }}</b>{% endif %}</a>
       <a href="/rh/funcionarios" class="{{ 'ativo' if p.startswith('/rh/funcionarios') }}"><span>Funcionários</span></a>
       <a href="/rh/locais" class="{{ 'ativo' if p.startswith('/rh/locais') }}"><span>Locais e feriados</span></a>
     </div>

@@ -1407,6 +1407,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
 
 class _InterFalso(BaseHTTPRequestHandler):
     pedidos, pagos, n = [], set(), 0
+    pix, pix_liberado, pix_cai, pix_retorno, pix_status = {}, True, False, "PROCESSADO", "PAGO"
 
     def _json(self, obj, code=200):
         b = _json.dumps(obj).encode()
@@ -1421,8 +1422,22 @@ class _InterFalso(BaseHTTPRequestHandler):
         corpo = self._corpo()
         _InterFalso.pedidos.append(("POST", self.path, corpo, self.headers.get("Authorization")))
         if self.path == "/oauth/v2/token":
-            assert "client_credentials" in corpo and "boleto-cobranca.write" in corpo
+            assert "client_credentials" in corpo
+            if "pagamento-pix.write" in corpo:
+                if not _InterFalso.pix_liberado:
+                    return self._json({"error": "invalid_scope"}, 400)
+                return self._json({"access_token": "TOKPIX", "expires_in": 3600})
+            assert "boleto-cobranca.write" in corpo
             return self._json({"access_token": "TOK", "expires_in": 3600})
+        if self.path == "/banking/v2/pix":
+            assert self.headers.get("Authorization") == "Bearer TOKPIX"
+            idem = self.headers.get("x-id-idempotente")
+            assert idem and len(idem) == 36
+            if _InterFalso.pix_cai:
+                return self._json({"title": "indisponivel"}, 503)
+            if idem not in _InterFalso.pix:                      # mesma idempotência = mesmo Pix
+                _InterFalso.pix[idem] = {"cod": f"pix-{len(_InterFalso.pix) + 1}", "corpo": _json.loads(corpo)}
+            return self._json({"tipoRetorno": _InterFalso.pix_retorno, "codigoSolicitacao": _InterFalso.pix[idem]["cod"]})
         assert self.headers.get("Authorization") == "Bearer TOK"
         if self.path == "/cobranca/v3/cobrancas":
             _InterFalso.n += 1
@@ -1437,6 +1452,9 @@ class _InterFalso(BaseHTTPRequestHandler):
 
     def do_GET(self):
         _InterFalso.pedidos.append(("GET", self.path, "", None))
+        if self.path.startswith("/banking/v2/pix/"):
+            return self._json({"transacaoPix": {"status": _InterFalso.pix_status, "endToEnd": "E00416968202612110000abc",
+                                                "recebedor": {"nome": "VITOR DA SILVA"}}, "historico": []})
         if self.path.endswith("/pdf"):
             return self._json({"pdf": _b64.b64encode(b"%PDF-1.4 boleto").decode()})
         if "/sumario" in self.path:
@@ -3668,3 +3686,113 @@ def test_nfse_envia_o_danfse_original_do_portal(monkeypatch):
         n = db.get(NotaServico, nid)
         n.envio_pendente_desde = rotas_nfse._agora_utc() - td(days=8); db.commit()
         assert rotas_nfse.enviar_pendentes(db) == 0 and db.get(NotaServico, nid).envio_pendente_desde is None
+
+
+def test_folha_de_pagamento_adiantamentos_e_pix_inter(monkeypatch):
+    from app import config, folha, inter
+    from app.models import ContaPagar, Funcionario, PagamentoFuncionario
+    srv = HTTPServer(("127.0.0.1", 0), _InterFalso)
+    _th.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(inter, "URL_BASE_TESTE", f"http://127.0.0.1:{srv.server_port}")
+    for k, v in (("INTER_ATIVO", True), ("INTER_CLIENT_ID", "cid"), ("INTER_CLIENT_SECRET", "cs"),
+                 ("FOLHA_PIX_INTER", False), ("FOLHA_PIX_LIMITE", 3000.0), ("FOLHA_PIX_LIMITE_DIA", 10000.0)):
+        monkeypatch.setattr(config, k, v)
+    inter._token.update(valor=None, expira=0); inter._tokens.clear()
+    _InterFalso.pix.clear(); _InterFalso.pix_liberado, _InterFalso.pix_cai = True, False
+    _InterFalso.pix_retorno, _InterFalso.pix_status = "PROCESSADO", "PAGO"
+    hoje = date.today()
+    comp = hoje.strftime("%Y-%m")
+    adm = entrar("admin@t.com")
+    try:
+        # cadastro: salário, dia e chave Pix (celular vira +55...)
+        pg = adm.get("/rh/funcionarios?novo=1").text
+        assert 'name="salario"' in pg and 'name="pix_chave"' in pg
+        base = {"csrf": _csrf(pg), "nome": "Vitor da Silva", "acesso": "nenhum", "salario": "2.000,00", "dia_pagamento": "10"}
+        assert "DDD" in adm.post("/rh/funcionarios/salvar", data=dict(base, pix_tipo="telefone", pix_chave="9999")).text
+        adm.post("/rh/funcionarios/salvar", data=dict(base, pix_tipo="telefone", pix_chave="(11) 98888-7777"))
+        with SessionLocal() as db:
+            fu = db.scalar(select(Funcionario).where(Funcionario.nome == "Vitor da Silva"))
+            assert fu.salario == 200000 and fu.dia_pagamento == 10 and fu.pix_chave == "+5511988887777"; fid = fu.id
+        assert folha.normalizar_chave("cpf", "529.982.247-25") == "52998224725"
+        # Pix desligado: só registra. O exemplo do Vitor: vales de 300 e 200, salário de 2.000 → paga 1.500
+        pg = adm.get("/rh/folha").text
+        assert "Pix pelo Inter está desligado" in pg and "Pagar agora por Pix" not in pg and "R$ 2.000,00" in pg
+        tok = _csrf(pg)
+        for v in ("300,00", "200,00"):
+            r = adm.post("/rh/folha/lancar", data={"csrf": tok, "funcionario_id": fid, "tipo": "adiantamento", "valor": v, "como": "manual"})
+        adm.post("/rh/folha/lancar", data={"csrf": tok, "funcionario_id": fid, "tipo": "refeicao", "valor": "30,00", "como": "manual"})
+        adm.post("/rh/folha/lancar", data={"csrf": tok, "funcionario_id": fid, "tipo": "transporte", "valor": "100,00", "como": "manual"})
+        with SessionLocal() as db:
+            ln = folha.calcular(db, db.get(Funcionario, fid), comp, hoje)
+            assert ln["bruto"] == 200000 and ln["descontos"] == 50000 and ln["liquido"] == 150000 and not ln["pago"]
+        pg = adm.get("/rh/folha").text
+        assert "R$ 1.500,00" in pg and "R$ 500,00" in pg and "Já paguei por fora" in pg
+        # valor mudou na tela → não paga
+        r = adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": fid, "mes": comp, "como": "manual", "confere": "200000"})
+        assert "valor a pagar mudou" in r.text
+        # liga o Pix; primeiro a integração sem a permissão
+        monkeypatch.setattr(config, "FOLHA_PIX_INTER", True)
+        _InterFalso.pix_liberado = False
+        r = adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": fid, "mes": comp, "como": "pix", "confere": "150000"})
+        assert "NÃO saiu" in r.text and "Pagamento Pix" in r.text and not _InterFalso.pix
+        with SessionLocal() as db:                       # falhou: os vales continuam em aberto
+            assert len(folha.adiantamentos_abertos(db, db.get(Funcionario, fid))) == 2
+        _InterFalso.pix_liberado = True
+        # limite por Pix
+        monkeypatch.setattr(config, "FOLHA_PIX_LIMITE", 1000.0)
+        assert "passa do limite por Pix" in adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": fid, "mes": comp, "como": "pix"}).text
+        monkeypatch.setattr(config, "FOLHA_PIX_LIMITE", 3000.0)
+        # banco cai no meio: fica "aguardando", e tentar de novo usa a MESMA idempotência (um Pix só)
+        _InterFalso.pix_cai = True
+        r = adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": fid, "mes": comp, "como": "pix", "confere": "150000"})
+        assert "Não dá para saber se o Pix saiu" in r.text and "Tentar de novo" in r.text
+        assert "já foi lançado" in adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": fid, "mes": comp, "como": "pix"}).text
+        with SessionLocal() as db:
+            p = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.tipo == "salario", PagamentoFuncionario.status == "pendente"))
+            pid, idem = p.id, p.idempotencia
+        _InterFalso.pix_cai = False
+        r = adm.post(f"/rh/folha/{pid}/consultar", data={"csrf": tok})
+        assert "Pix enviado pelo Inter" in r.text
+        assert list(_InterFalso.pix) == [idem]
+        assert _InterFalso.pix[idem]["corpo"] == {"valor": 1500.0, "descricao": _InterFalso.pix[idem]["corpo"]["descricao"],
+                                                  "destinatario": {"tipo": "CHAVE", "chave": "+5511988887777"}}
+        with SessionLocal() as db:
+            p = db.get(PagamentoFuncionario, pid)
+            assert p.status == "pago" and p.valor == 150000 and p.bruto == 200000 and p.pix_codigo == "pix-1"
+            assert not folha.adiantamentos_abertos(db, p.funcionario)             # vales abatidos
+            cp = db.get(ContaPagar, p.conta_pagar_id)
+            assert cp.status == "pago" and cp.valor == 150000 and cp.categoria == "Folha de pagamento"
+            assert folha.resumo_mes(db, comp)["total"] == 150000 + 50000 + 3000 + 10000
+        pg = adm.get("/rh/folha").text
+        assert "Pago em" in pg and "já descontado" in pg
+        assert adm.get(f"/rh/folha/{pid}/recibo.pdf").content.startswith(b"%PDF")
+        # adiantamento por Pix que fica esperando aprovação no app do Inter; depois a consulta confirma
+        _InterFalso.pix_retorno = "APROVACAO"
+        r = adm.post("/rh/folha/lancar", data={"csrf": tok, "funcionario_id": fid, "tipo": "adiantamento", "valor": "250,00", "como": "pix"})
+        assert "esperando a sua aprovação no app" in r.text
+        with SessionLocal() as db:
+            v = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.status == "pendente")); vid = v.id
+            assert not folha.adiantamentos_abertos(db, v.funcionario)             # ainda não conta como vale
+        _InterFalso.pix_status = "AGUARDANDO_APROVACAO"
+        assert "Situação no Inter: AGUARDANDO_APROVACAO" in adm.post(f"/rh/folha/{vid}/consultar", data={"csrf": tok}).text
+        _InterFalso.pix_status = "PAGO"
+        adm.post(f"/rh/folha/{vid}/consultar", data={"csrf": tok})
+        with SessionLocal() as db:
+            v = db.get(PagamentoFuncionario, vid)
+            assert v.status == "pago" and v.pix_recebedor == "VITOR DA SILVA" and v.pix_e2e.startswith("E0041")
+            assert [a.valor for a in folha.adiantamentos_abertos(db, v.funcionario)] == [25000]
+            # Pix pago não se cancela; lançamento manual em aberto sim
+            import pytest
+            with pytest.raises(folha.ErroFolha):
+                folha.cancelar(db, v, hoje)
+        assert len(_InterFalso.pix) == 2
+        # rejeitado pelo banco
+        _InterFalso.pix_retorno, _InterFalso.pix_status = "APROVACAO", "REJEITADO"
+        adm.post("/rh/folha/lancar", data={"csrf": tok, "funcionario_id": fid, "tipo": "outro", "valor": "50,00", "como": "pix"})
+        with SessionLocal() as db:
+            x = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.status == "pendente")); xid = x.id
+        assert "NÃO saiu" in adm.post(f"/rh/folha/{xid}/consultar", data={"csrf": tok}).text
+        # técnico não entra na folha
+        assert entrar("tec@t.com").get("/rh/folha", follow_redirects=False).status_code == 403
+    finally:
+        srv.shutdown()

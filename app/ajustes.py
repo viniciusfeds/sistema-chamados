@@ -226,6 +226,14 @@ SECOES = [
         Campo("HORAS_PADRAO_CHAMADO", "Horas por chamado quando não informadas", "num",
               "Usado nos chamados sem “Horas gastas” preenchidas.", minimo=0, maximo=100),
     ]),
+    ("folha", "Folha de pagamento",
+     "Pagamento dos funcionários (RH → Folha). O Pix pelo Inter exige que a integração do Inter tenha a permissão "
+     "“Pagamento Pix” (escopos pagamento-pix.write e pagamento-pix.read). Todo Pix só sai depois do seu clique.", [
+        Campo("FOLHA_PIX_INTER", "Pagar por Pix pelo Banco Inter", "bool",
+              "Desligado, a folha só registra os pagamentos que você fez por fora."),
+        Campo("FOLHA_PIX_LIMITE", "Valor máximo de cada Pix (R$)", "num", minimo=1, maximo=100000),
+        Campo("FOLHA_PIX_LIMITE_DIA", "Valor máximo de Pix da folha por dia (R$)", "num", minimo=1, maximo=1000000),
+    ]),
     ("inter", "Banco Inter — boleto com PIX",
      "Credenciais da integração criada no Internet Banking PJ. O certificado é enviado em Administração → Integração bancária.", [
         Campo("INTER_ATIVO", "Emissão de boleto pelo Inter ligada", "bool"),

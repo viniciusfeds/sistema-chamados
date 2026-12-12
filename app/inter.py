@@ -164,27 +164,92 @@ def _erro_http(e: urllib.error.HTTPError) -> ErroInter:
     return ErroInter(f"Inter respondeu {e.code}: {msg or 'erro'}")
 
 
-def token(renovar=False) -> str:
+_tokens = {}                    # outros escopos (Pix de pagamento): {(client, ambiente, escopos): (token, expira)}
+
+
+def token(renovar=False, escopos=None) -> str:
     chave = (config.INTER_CLIENT_ID, config.INTER_AMBIENTE)
     with _trava:
-        if not renovar and _token["valor"] and _token["chave"] == chave and _token["expira"] > time.time() + 60:
+        if escopos:
+            ja = _tokens.get(chave + (escopos,))
+            if not renovar and ja and ja[1] > time.time() + 60:
+                return ja[0]
+        elif not renovar and _token["valor"] and _token["chave"] == chave and _token["expira"] > time.time() + 60:
             return _token["valor"]
         if not (config.INTER_CLIENT_ID and config.INTER_CLIENT_SECRET):
             raise ErroInter("Informe Client ID e Client Secret em Administração → Integração bancária.")
         corpo = urllib.parse.urlencode({"client_id": config.INTER_CLIENT_ID,
                                         "client_secret": config.INTER_CLIENT_SECRET,
-                                        "grant_type": "client_credentials", "scope": ESCOPOS}).encode()
+                                        "grant_type": "client_credentials", "scope": escopos or ESCOPOS}).encode()
         req = urllib.request.Request(f"{_base()}/oauth/v2/token", data=corpo, method="POST",
                                      headers={"Content-Type": "application/x-www-form-urlencoded"})
         try:
             with _abrir(req) as r:
                 j = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
+            if escopos and e.code in (400, 401, 403):
+                raise ErroInter("O Inter recusou a permissão de pagamento Pix. No Internet Banking do Inter, em "
+                                "Soluções para sua empresa → Nova integração, marque “Pagamento Pix” (pagar e "
+                                "consultar) na integração e informe o novo Client ID/Secret e certificado no Nexus.")
             raise _erro_http(e)
         except (urllib.error.URLError, OSError) as e:
             raise ErroInter(f"Sem conexão com o Inter: {getattr(e, 'reason', e)}")
+        if escopos:
+            _tokens[chave + (escopos,)] = (j["access_token"], time.time() + int(j.get("expires_in", 3600)))
+            return j["access_token"]
         _token.update(valor=j["access_token"], expira=time.time() + int(j.get("expires_in", 3600)), chave=chave)
         return _token["valor"]
+
+
+# ------------------------------------------------------------------ Pix de pagamento (folha)
+ESCOPOS_PIX = "pagamento-pix.write pagamento-pix.read"
+
+
+class PixIncerto(ErroInter):
+    """O pedido pode ter chegado ao banco: não dá para saber se o Pix saiu. Repetir com a MESMA idempotência."""
+
+
+def _banking(metodo, caminho, corpo=None, cab_extra=None, _tentou=False):
+    cab = {"Authorization": f"Bearer {token(escopos=ESCOPOS_PIX)}", "Content-Type": "application/json"}
+    if config.INTER_CONTA:
+        cab["x-conta-corrente"] = financeiro.so_digitos(config.INTER_CONTA).lstrip("0")
+    cab.update(cab_extra or {})
+    dados = json.dumps(corpo).encode() if corpo is not None else None
+    req = urllib.request.Request(f"{_base()}/banking/v2{caminho}", data=dados, method=metodo, headers=cab)
+    try:
+        with _abrir(req, timeout=40) as r:
+            txt = r.read().decode()
+            return json.loads(txt) if txt.strip() else {}
+    except urllib.error.HTTPError as e:
+        if e.code == 401 and not _tentou:
+            token(renovar=True, escopos=ESCOPOS_PIX)
+            return _banking(metodo, caminho, corpo, cab_extra, True)
+        if e.code >= 500 and metodo == "POST":
+            raise PixIncerto(f"O Inter respondeu erro {e.code} ao receber o Pix.")
+        raise _erro_http(e)
+    except (urllib.error.URLError, OSError) as e:
+        if metodo == "POST":
+            raise PixIncerto(f"Sem resposta do Inter: {getattr(e, 'reason', e)}")
+        raise ErroInter(f"Sem conexão com o Inter: {getattr(e, 'reason', e)}")
+
+
+def pix_enviar(valor_centavos: int, chave: str, descricao: str, idempotencia: str) -> dict:
+    """Pix por chave (POST /banking/v2/pix). Devolve {tipoRetorno: PROCESSADO|AGENDADO|APROVACAO, codigoSolicitacao}."""
+    if valor_centavos <= 0:
+        raise ErroInter("Valor do Pix inválido.")
+    return _banking("POST", "/pix", {"valor": round(valor_centavos / 100, 2), "descricao": _cortar(descricao, 140),
+                                      "destinatario": {"tipo": "CHAVE", "chave": chave}},
+                    {"x-id-idempotente": idempotencia})
+
+
+def pix_consultar(codigo: str) -> dict:
+    """{status, e2e, recebedor, erro} do Pix enviado."""
+    j = _banking("GET", f"/pix/{urllib.parse.quote(codigo, safe='')}")
+    t = j.get("transacaoPix") or j
+    rec = t.get("recebedor") or {}
+    erros = "; ".join(str(e.get("descricao") or e.get("codigo") or e) for e in (t.get("erros") or []) if e)
+    return {"status": str(t.get("status") or ""), "e2e": t.get("endToEnd") or t.get("endToEndId") or "",
+            "recebedor": (rec.get("nome") or "") if isinstance(rec, dict) else str(rec), "erro": erros}
 
 
 def chamar(metodo, caminho, corpo=None, _tentou=False):

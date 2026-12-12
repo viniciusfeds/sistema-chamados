@@ -150,6 +150,9 @@ INTER_CLIENT_ID = os.environ.get("INTER_CLIENT_ID", "")
 INTER_CLIENT_SECRET = os.environ.get("INTER_CLIENT_SECRET", "")
 INTER_CONTA = os.environ.get("INTER_CONTA", "")                         # x-conta-corrente (opcional)
 INTER_DIAS_AGENDA = int(os.environ.get("INTER_DIAS_AGENDA", "30"))      # dias após o vencimento até expirar
+FOLHA_PIX_INTER = os.environ.get("FOLHA_PIX_INTER", "0") == "1"           # pagar funcionários por Pix pelo Inter
+FOLHA_PIX_LIMITE = float(os.environ.get("FOLHA_PIX_LIMITE", "3000"))      # R$ máximo por Pix da folha
+FOLHA_PIX_LIMITE_DIA = float(os.environ.get("FOLHA_PIX_LIMITE_DIA", "10000"))  # R$ máximo por dia
 INTER_WEBHOOK_TOKEN = os.environ.get("INTER_WEBHOOK_TOKEN", "")
 # Certificado do Inter direto por arquivo (alternativa ao envio pela tela). Caminho relativo à pasta do sistema.
 INTER_CERT_ARQUIVO = os.environ.get("INTER_CERT_ARQUIVO", "")

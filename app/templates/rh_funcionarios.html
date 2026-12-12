@@ -36,6 +36,10 @@
   <div class="grid3">
     <div class="campo"><label>Cargo</label><input name="cargo" value="{{ e.cargo or '' }}" placeholder="Ex.: Técnico de CFTV"></div>
     <div class="campo"><label>Admissão</label><input type="date" name="admissao" value="{{ e.admissao.isoformat() if e.admissao else '' }}"></div>
+    <div class="campo"><label>Salário mensal (R$)</label><input name="salario" inputmode="decimal" value="{{ e.salario|brl if e.salario else '' }}" placeholder="Ex.: 2.000,00"><div class="dica">Usado na folha de pagamento.</div></div>
+    <div class="campo"><label>Dia do pagamento</label><input name="dia_pagamento" inputmode="numeric" value="{{ e.dia_pagamento or 10 }}"></div>
+    <div class="campo"><label>Chave Pix — tipo</label><select name="pix_tipo"><option value="">—</option>{% for k, r in TIPOS_PIX.items() %}<option value="{{ k }}" {{ 'selected' if e.pix_tipo == k }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="campo"><label>Chave Pix</label><input name="pix_chave" value="{{ e.pix_chave or '' }}" maxlength="100" autocomplete="off"><div class="dica">Para onde vai o salário e os adiantamentos.</div></div>
     <div class="campo"><label>Tolerância diária (min)</label><input name="tolerancia_min" inputmode="numeric" value="{{ e.tolerancia_min if e.tolerancia_min is not none else 10 }}">
       <div class="dica">Até esse total no dia, atraso ou extra não contam (CLT: 10 min).</div></div>
   </div>

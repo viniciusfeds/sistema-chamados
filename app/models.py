@@ -1072,6 +1072,10 @@ class Funcionario(Base):
     banco_inicio: Mapped[date | None] = mapped_column(Date, nullable=True)    # início da contagem do banco
     banco_saldo_inicial: Mapped[int] = mapped_column(Integer, default=0)      # minutos
     exige_local: Mapped[bool] = mapped_column(Boolean, default=True)         # sinaliza batida fora dos locais
+    salario: Mapped[int | None] = mapped_column(Integer, nullable=True)       # centavos por mês (folha)
+    dia_pagamento: Mapped[int | None] = mapped_column(Integer, nullable=True, default=10)
+    pix_tipo: Mapped[str | None] = mapped_column(String(10), nullable=True)  # cpf / cnpj / telefone / email / aleatoria
+    pix_chave: Mapped[str | None] = mapped_column(String(100), nullable=True)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     usuario = relationship("Usuario", backref=backref("funcionario_rh", uselist=False))
@@ -1506,3 +1510,44 @@ class MovimentoEstoque(Base):
     item = relationship("ItemCatalogo")
     chamado = relationship("Chamado")
     autor = relationship("Usuario")
+
+
+TIPOS_PAGAMENTO_RH = {"salario": "Salário", "adiantamento": "Adiantamento (vale)", "transporte": "Vale-transporte",
+                      "refeicao": "Refeição", "outro": "Outro pagamento"}
+STATUS_PAGAMENTO_RH = {"pago": ("Pago", "#2E7D4F"), "pendente": ("Aguardando o banco", "#B07A00"),
+                       "falhou": ("Não saiu", "#B3261E"), "cancelado": ("Cancelado", "#8A94A3")}
+
+
+class PagamentoFuncionario(Base):
+    """Folha: salário, adiantamento (descontado do próximo salário), transporte, refeição e outros pagamentos."""
+    __tablename__ = "rh_pagamentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    funcionario_id: Mapped[int] = mapped_column(ForeignKey("rh_funcionarios.id", ondelete="CASCADE"), index=True)
+    tipo: Mapped[str] = mapped_column(String(12), index=True)
+    competencia: Mapped[str | None] = mapped_column(String(7), nullable=True, index=True)   # salário: "2026-12"
+    data: Mapped[date] = mapped_column(Date, index=True)
+    valor: Mapped[int] = mapped_column(Integer)                                # centavos pagos
+    bruto: Mapped[int | None] = mapped_column(Integer, nullable=True)          # salário antes dos descontos
+    descricao: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    desconta: Mapped[bool] = mapped_column(Boolean, default=False)             # entra como desconto no próximo salário
+    abatido_em_id: Mapped[int | None] = mapped_column(ForeignKey("rh_pagamentos.id", ondelete="SET NULL"), nullable=True)
+    forma: Mapped[str] = mapped_column(String(10), default="manual")           # pix_inter / manual
+    status: Mapped[str] = mapped_column(String(10), default="pago", index=True)
+    pix_chave: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    idempotencia: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    pix_codigo: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    pix_e2e: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    pix_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    pix_recebedor: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    conta_pagar_id: Mapped[int | None] = mapped_column(ForeignKey("contas_pagar.id", ondelete="SET NULL"), nullable=True)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    funcionario = relationship("Funcionario")
+    abatidos = relationship("PagamentoFuncionario", foreign_keys=[abatido_em_id])
+
+    @property
+    def descontos(self):
+        return (self.bruto or self.valor) - self.valor

@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## 1.40.0 — 2026-12-11
+- **Folha de pagamento** (RH → Folha de pagamento): no funcionário entram o salário, o dia do pagamento e a chave
+  Pix. A folha do mês mostra salário, adiantamentos em aberto e o valor a pagar (ex.: R$ 2.000 − vales de R$ 300 e
+  R$ 200 = R$ 1.500). O menu avisa quando chega o dia
+- **Adiantamentos, vale-transporte, refeição e outros**: lançados na mesma tela. Só o adiantamento é descontado do
+  próximo salário; os demais ficam no histórico
+- **Pix pelo Banco Inter**, sempre com o seu clique e confirmação: paga o salário ou o adiantamento na hora. Tem
+  limite por Pix e por dia (Configurações → Folha de pagamento), nunca manda o mesmo pagamento duas vezes (se o
+  banco não responder, *Tentar de novo* repete o mesmo pedido) e acompanha o Pix que fica esperando aprovação no
+  app do Inter. Exige a permissão “Pagamento Pix” na integração do Inter; desligado, a folha só registra o que foi
+  pago por fora
+- Cada pagamento confirmado gera recibo em PDF e entra em Contas a pagar como despesa paga (categoria Folha de
+  pagamento)
+
 ## 1.39.0 — 2026-12-10
 - **NFS-e: o e-mail ao cliente leva o PDF original do portal nacional (DANFSe)**, não mais o PDF gerado pelo
   Nexus. Se o portal ainda não liberou o arquivo na hora da emissão, o e-mail fica aguardando e o Nexus tenta de

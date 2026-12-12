@@ -311,6 +311,21 @@ async def rh_funcionario_salvar(request: Request, u: Usuario = Depends(so_admin)
     sinal = -1 if g("saldo_inicial").startswith(("-", "−")) else 1
     fu.banco_saldo_inicial = sinal * ponto.ler_hhmm(g("saldo_inicial").lstrip("+-−"), 0)
     fu.exige_local = bool(g("exige_local"))
+    from . import folha as _folha
+    from .financeiro import centavos as _cent
+    volta_fu = f"/rh/funcionarios?editar={fu.id}" if fu.id else "/rh/funcionarios?novo=1"
+    try:
+        fu.salario = _cent(g("salario")) if g("salario") else None
+    except (ValueError, TypeError):
+        flash(request, "Salário inválido.", "erro"); return voltar(volta_fu)
+    fu.dia_pagamento = max(1, min(31, _int(g("dia_pagamento")) or 10))
+    if g("pix_chave"):
+        try:
+            fu.pix_chave, fu.pix_tipo = _folha.normalizar_chave(g("pix_tipo"), g("pix_chave")), g("pix_tipo")
+        except _folha.ErroFolha as e:
+            flash(request, str(e), "erro"); return voltar(volta_fu)
+    else:
+        fu.pix_chave = fu.pix_tipo = None
     fu.ativo = bool(g("ativo")) if fu.id else True
     acesso = g("acesso")
     if acesso == "existente":

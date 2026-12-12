@@ -1886,3 +1886,4 @@ from . import rotas_nfe  # noqa: E402,F401
 from . import rotas_atendimento  # noqa: E402,F401
 from . import rotas_contratos_gestao  # noqa: E402,F401
 from . import rotas_estoque  # noqa: E402,F401
+from . import rotas_folha  # noqa: E402,F401
