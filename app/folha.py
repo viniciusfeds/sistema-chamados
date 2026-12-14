@@ -173,7 +173,12 @@ def calcular(db, fu, comp: str, hoje: date) -> dict:
         he_val = valor_he(fu, he_min)
     else:
         he_min = he_val = 0
-    bruto = (fu.salario or 0) + he_val
+    if pago:
+        bens = list(pago.beneficios or [])
+    else:
+        from . import beneficios
+        bens = beneficios.da_folha(db, fu, comp, hoje) if fu.salario else []
+    bruto = (fu.salario or 0) + he_val + sum(b["valor"] for b in bens)
     descontar, fora, soma = [], [], 0
     for a in adiantamentos_abertos(db, fu):
         if soma + a.valor <= bruto:
@@ -183,6 +188,7 @@ def calcular(db, fu, comp: str, hoje: date) -> dict:
             fora.append(a)
     venc = dia_pagamento(fu, comp)
     return {"fu": fu, "comp": comp, "salario": fu.salario or 0, "he_min": he_min, "he_valor": he_val, "bruto": bruto,
+            "beneficios": bens,
             "descontar": descontar, "descontos": soma, "liquido": bruto - soma, "horas": hs,
             "fora": fora, "pago": pago, "falhou": falhou, "vencimento": venc,
             "situacao": ("pago" if pago and pago.status == "pago" else "banco" if pago else
@@ -211,8 +217,14 @@ def agendados(db, ate: date | None = None) -> list:
 def a_pagar_hoje(db, hoje: date) -> int:
     """Salários com o dia de pagamento chegado e não pagos + Pix agendados para hoje ou antes (contador do menu)."""
     atual = competencia_de(hoje)
-    comps = {atual, _mes_mais(atual, -1)}
-    n = sum(1 for c in comps for ln in folha(db, c, hoje) if ln["situacao"] in ("hoje", "atrasado"))
+    n = 0
+    fus = db.scalars(select(Funcionario).where(Funcionario.ativo, Funcionario.salario > 0)).all()
+    for c in (atual, _mes_mais(atual, -1)):          # conta leve: sem recalcular ponto e benefícios
+        for fu in fus:
+            if na_competencia(fu, c) and dia_pagamento(fu, c) <= hoje:
+                p = salario_da_competencia(db, fu, c)
+                if not p or p.status == "falhou":
+                    n += 1
     return n + len(agendados(db, hoje))
 
 
@@ -290,12 +302,19 @@ def _enviar_pix(db, p, hoje: date):
 
 def _fechar(db, p, hoje: date):
     """Depois do envio/consulta: abate os adiantamentos (salário pago) ou solta de volta (falhou) e lança a despesa."""
+    if p.tipo == "beneficio" and p.status in ("falhou", "cancelado"):
+        from .models import BeneficioConcessao
+        for c in db.scalars(select(BeneficioConcessao).where(BeneficioConcessao.pagamento_id == p.id)).all():
+            c.status, c.pagamento_id, c.entregue_em = "pendente", None, None
     if p.tipo == "salario" and p.status in ("falhou", "cancelado"):
         for a in db.scalars(select(PagamentoFuncionario).where(PagamentoFuncionario.abatido_em_id == p.id)).all():
             a.abatido_em_id = None
         from .models import LancamentoBanco
         for lb in db.scalars(select(LancamentoBanco).where(LancamentoBanco.descricao.contains(_marcador(p.id)))).all():
             db.delete(lb)
+        from .models import BeneficioConcessao
+        for c in db.scalars(select(BeneficioConcessao).where(BeneficioConcessao.pagamento_id == p.id)).all():
+            c.status, c.pagamento_id, c.entregue_em = "pendente", None, None
     _despesa(db, p, hoje)
 
 
@@ -360,10 +379,19 @@ def pagar_salario(db, fu, comp: str, hoje: date, *, por_pix=False, data=None, au
     p = PagamentoFuncionario(funcionario_id=fu.id, funcionario=fu, tipo="salario", competencia=comp,
                              data=hoje if por_pix else (data or hoje), valor=ln["liquido"], bruto=ln["bruto"],
                              he_minutos=ln["he_min"] or None, he_valor=ln["he_valor"] or None,
+                             beneficios=ln["beneficios"] or None,
                              forma="pix_inter" if por_pix else "manual", status="pago", autor_id=autor_id,
                              descricao=f"Salário {comp[5:]}/{comp[:4]}")
     db.add(p)
     db.flush()
+    if ln["beneficios"]:                              # benefícios em dinheiro pagos junto com o salário
+        from . import beneficios
+        from .models import BeneficioRH
+        for bd in ln["beneficios"]:
+            b = db.get(BeneficioRH, bd["id"])
+            if b:
+                c = beneficios.concessao(db, b, fu, comp, criar=True)
+                c.status, c.pagamento_id, c.entregue_em = "na_folha", p.id, p.data
     if ln["he_min"]:                                  # as horas pagas saem do banco de horas
         from . import ponto
         from .models import LancamentoBanco

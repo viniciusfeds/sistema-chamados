@@ -305,6 +305,10 @@ async def rh_funcionario_salvar(request: Request, u: Usuario = Depends(so_admin)
     fu.nome, fu.cpf, fu.cargo = g("nome")[:120], cpf or None, g("cargo")[:80] or None
     fu.pis = "".join(c for c in g("pis") if c.isdigit())[:11] or None
     fu.admissao = _data(g("admissao"))
+    try:
+        fu.hora_entrada = datetime.strptime(g("hora_entrada"), "%H:%M").time() if g("hora_entrada") else None
+    except ValueError:
+        fu.hora_entrada = None
     fu.jornada = [ponto.ler_hhmm(g(f"jornada_{i}"), 0) for i in range(7)]
     fu.tolerancia_min = max(0, min(30, _int(g("tolerancia_min")) or 0))
     fu.banco_inicio = _data(g("banco_inicio"))

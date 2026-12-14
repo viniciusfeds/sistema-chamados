@@ -1,5 +1,18 @@
 # Histórico de versões
 
+## 1.45.0 — 2026-12-14
+- **Benefícios** (RH → Benefícios): cadastre benefícios como cesta básica, bônus ou vale-gás, com a regra para ter
+  direito no mês — perde com X atrasos e/ou X faltas — e para quem vale (todos ou alguns funcionários). Três formas:
+  **item entregue** (marca “Entregue” com a data; o custo entra nas despesas), **dinheiro junto com o salário**
+  (soma no líquido e sai no holerite) ou **dinheiro à parte** (Pix pelo Inter com a sua confirmação ou “já paguei
+  por fora”)
+- **Apuração do mês pelo ponto**: para cada benefício, os atrasos (com os dias) e as faltas de cada funcionário e
+  se tem direito, com o motivo. Dá para conceder mesmo assim (atraso justificado) ou negar no mês, com motivo
+- Funcionário: campo **Horário de entrada** — com ele, atraso é a primeira marcação depois da entrada + tolerância;
+  sem ele, é o dia trabalhado com menos horas que a jornada
+- Holerite mostra os benefícios em dinheiro e os entregues no mês; cancelar o salário devolve o benefício a pendente
+- Contador da folha no menu mais leve
+
 ## 1.44.0 — 2026-12-14
 - **Planilha de pagamentos** (Financeiro → Planilha de pagamentos): visão do ano inteiro como uma planilha — cada
   conta numa linha (recorrentes como água, luz e sistemas; folha por funcionário; avulsas e parceladas) e os 12

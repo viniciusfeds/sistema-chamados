@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_macros.html" import abas_rh with context %}
+{% block titulo %}Benefícios{% endblock %}
+{% block conteudo %}
+{{ abas_rh('beneficios') }}
+<div class="cab"><div><h1>Benefícios</h1>
+  <div class="muted">Cesta básica, bônus e outros: com a regra para ter direito no mês, contada pelo ponto.</div></div>
+  <a class="btn" href="#form">+ Novo benefício</a></div>
+
+<div class="card" id="apuracao">
+  <div class="cab" style="margin:0 0 6px;align-items:center">
+    <h2 style="margin:0">Apuração de {{ comp_rotulo(comp) }}</h2>
+    <div class="acoes-orc"><a class="btn sec" href="?mes={{ ant }}#apuracao">‹ {{ comp_rotulo(ant) }}</a><a class="btn sec" href="?mes={{ prox }}#apuracao">{{ comp_rotulo(prox) }} ›</a></div>
+  </div>
+  {% for b, linhas in apuracao %}
+  <h3 style="margin:14px 0 4px">{{ b.nome }} <span class="muted" style="font-weight:400;font-size:.85rem">· {{ FORMAS_BENEFICIO[b.forma] }}{% if b.valor %} · {{ b.valor|rs }}{% endif %} · {{ b.regra_texto }}</span></h3>
+  {% if linhas %}
+  <table class="resp">
+    <thead><tr><th>Funcionário</th><th>Atrasos</th><th>Faltas</th><th>Direito</th><th>Situação</th><th></th></tr></thead>
+    <tbody>{% for a in linhas %}{% set fu = a.fu %}<tr>
+      <td data-l="Funcionário"><b>{{ fu.nome }}</b>{% if not a.fechado %}<div class="muted">mês em andamento (parcial)</div>{% endif %}</td>
+      <td data-l="Atrasos" title="{{ 'Primeira marcação depois de ' ~ fu.hora_entrada.strftime('%H:%M') ~ ' + tolerância' if a.criterio == 'entrada' else 'Dias com menos horas que a jornada (sem horário de entrada cadastrado)' }}">
+        <b style="color:{{ '#B3261E' if b.max_atrasos and a.atrasos >= b.max_atrasos else 'inherit' }}">{{ a.atrasos }}</b>{% if b.max_atrasos %} <span class="muted">/ limite {{ b.max_atrasos - 1 }}</span>{% endif %}
+        {% if a.dias_atraso %}<div class="muted" style="font-size:.75rem">{% for d in a.dias_atraso[:8] %}{{ d.strftime('%d') }}{{ ', ' if not loop.last }}{% endfor %}{% if a.dias_atraso|length > 8 %}…{% endif %}</div>{% endif %}</td>
+      <td data-l="Faltas"><b style="color:{{ '#B3261E' if b.max_faltas and a.faltas >= b.max_faltas else 'inherit' }}">{{ a.faltas }}</b></td>
+      <td data-l="Direito">{% if a.direito %}<span class="selo" style="background:#2E7D4F">Tem direito</span>{% else %}<span class="selo" style="background:#B3261E">Sem direito</span>{% endif %}
+        {% if a.manual %}<div class="muted">decisão manual{% if a.concessao.motivo %}: {{ a.concessao.motivo }}{% endif %}</div>{% elif a.motivos %}<div class="muted">{{ a.motivos|join('; ') }}</div>{% endif %}</td>
+      <td data-l="Situação">{% set c = a.concessao %}
+        {% if a.status == 'entregue' %}<span class="selo" style="background:#1F5FA8">Entregue {{ c.entregue_em|data }}</span>
+        {% elif a.status == 'pago' %}<span class="selo" style="background:#1F5FA8">Pago {{ c.entregue_em|data if c.entregue_em else '(aguardando banco)' }}</span>
+        {% elif a.status == 'na_folha' %}<span class="selo" style="background:#1F5FA8">Pago no salário</span>
+        {% elif a.direito and b.forma == 'folha' %}<span class="muted">entra no salário de {{ comp_rotulo(comp) }}</span>
+        {% elif a.direito %}<span class="muted">a {{ 'entregar' if b.forma == 'entrega' else 'pagar' }}</span>{% else %}—{% endif %}</td>
+      <td class="acoes"><div style="display:flex;flex-direction:column;gap:4px;min-width:180px">
+        {% if a.status == 'pendente' %}
+          {% if a.direito and b.forma == 'entrega' %}
+          <form method="post" action="/rh/beneficios/acao" class="acoes-orc"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="beneficio_id" value="{{ b.id }}"><input type="hidden" name="funcionario_id" value="{{ fu.id }}"><input type="hidden" name="mes" value="{{ comp }}">
+            <input type="date" name="data" value="{{ hoje.isoformat() }}" style="width:140px"><button class="btn peq" name="operacao" value="entregar">✔ Entregue</button></form>
+          {% elif a.direito and b.forma == 'pix' %}
+          <form method="post" action="/rh/beneficios/acao" style="display:flex;flex-direction:column;gap:4px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="beneficio_id" value="{{ b.id }}"><input type="hidden" name="funcionario_id" value="{{ fu.id }}"><input type="hidden" name="mes" value="{{ comp }}">
+            {% if pix_ok and fu.pix_chave %}<button class="btn peq" name="operacao" value="pagar_pix" onclick="return confirm('Enviar AGORA um Pix de {{ b.valor|brl }} para {{ fu.nome }}? Pix não tem volta.')">Pagar {{ b.valor|brl }} por Pix</button>{% endif %}
+            <button class="btn peq sec" name="operacao" value="pagar_registro">Já paguei por fora</button></form>
+          {% endif %}
+          <details><summary class="btn peq sec">Decidir manualmente</summary>
+            <form method="post" action="/rh/beneficios/acao" class="baixa"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="beneficio_id" value="{{ b.id }}"><input type="hidden" name="funcionario_id" value="{{ fu.id }}"><input type="hidden" name="mes" value="{{ comp }}">
+              <label>Motivo</label><input name="motivo" maxlength="200" placeholder="Ex.: atraso justificado (consulta médica)">
+              {% if not a.direito %}<button class="btn peq" name="operacao" value="conceder">Conceder mesmo assim</button>{% endif %}
+              {% if a.direito %}<button class="btn peq sec" name="operacao" value="negar">Negar este mês</button>{% endif %}
+              {% if a.manual %}<button class="btn peq sec" name="operacao" value="regra">Voltar a seguir a regra</button>{% endif %}
+            </form></details>
+        {% elif a.status == 'entregue' %}
+          <form method="post" action="/rh/beneficios/acao" onsubmit="return confirm('Desfazer a entrega?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="beneficio_id" value="{{ b.id }}"><input type="hidden" name="funcionario_id" value="{{ fu.id }}"><input type="hidden" name="mes" value="{{ comp }}"><button class="btn peq sec" name="operacao" value="desfazer">Desfazer</button></form>
+        {% endif %}</div></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">Nenhum funcionário recebe este benefício no mês.</p>{% endif %}
+  {% else %}<p class="muted">Nenhum benefício cadastrado. Cadastre abaixo — por exemplo, “Cesta básica”, entregue, perde com 5 atrasos no mês.</p>{% endfor %}
+  <p class="dica">Atraso conta pelo ponto: com o <b>horário de entrada</b> cadastrado no funcionário, é o dia em que a primeira marcação passou da entrada + tolerância; sem ele, é o dia em que trabalhou menos que a jornada. Falta é o dia sem marcação. No mês em andamento a conta é parcial.</p>
+</div>
+
+{% if lista %}
+<div class="card" style="padding:0;overflow-x:auto">
+<table class="resp">
+  <thead><tr><th>Benefício</th><th>Forma</th><th class="valor">Valor</th><th>Regra</th><th>Quem recebe</th><th></th></tr></thead>
+  <tbody>{% for b in lista %}<tr style="{{ 'opacity:.55' if not b.ativo }}">
+    <td data-l="Benefício"><b>{{ b.nome }}</b>{% if not b.ativo %} <span class="muted">(inativo)</span>{% endif %}{% if b.descricao %}<div class="muted">{{ b.descricao }}</div>{% endif %}</td>
+    <td data-l="Forma">{{ FORMAS_BENEFICIO[b.forma] }}</td>
+    <td data-l="Valor" class="valor">{{ b.valor|rs if b.valor else '—' }}{% if b.forma == 'entrega' and b.valor %}<div class="muted">custo</div>{% endif %}</td>
+    <td data-l="Regra">{{ b.regra_texto }}</td>
+    <td data-l="Quem recebe">{% if b.funcionarios %}{{ funcionarios|selectattr('id', 'in', b.funcionarios)|map(attribute='nome')|join(', ') }}{% else %}Todos{% endif %}</td>
+    <td class="acoes"><a class="btn peq sec" href="?editar={{ b.id }}#form">Editar</a></td>
+  </tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+
+{% set e = ed %}
+<form class="card" id="form" method="post" action="/rh/beneficios/salvar">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="bid" value="{{ e.id if e else '' }}">
+  <h2 style="margin-top:0">{{ 'Editar benefício' if e else 'Novo benefício' }}</h2>
+  <div class="grid3">
+    <div class="campo"><label>Nome</label><input name="nome" maxlength="80" required value="{{ e.nome if e else '' }}" placeholder="Ex.: Cesta básica"></div>
+    <div class="campo"><label>Como é dado</label><select name="forma">{% for k, r in FORMAS_BENEFICIO.items() %}<option value="{{ k }}" {{ 'selected' if e and e.forma == k }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="campo"><label>Valor (R$) <span class="muted">(dinheiro: o valor pago · item: o custo, opcional)</span></label><input name="valor" inputmode="decimal" value="{{ e.valor|brl_num if e and e.valor else '' }}"></div>
+    <div class="campo"><label>Perde o direito com quantos atrasos no mês?</label><input name="max_atrasos" inputmode="numeric" value="{{ (e.max_atrasos or '') if e else '' }}" placeholder="Ex.: 5 (vazio = não conta)"></div>
+    <div class="campo"><label>Perde o direito com quantas faltas no mês?</label><input name="max_faltas" inputmode="numeric" value="{{ (e.max_faltas or '') if e else '' }}" placeholder="vazio = não conta"></div>
+    <div class="campo"><label>Descrição <span class="muted">(opcional)</span></label><input name="descricao" maxlength="300" value="{{ (e.descricao or '') if e else '' }}"></div>
+  </div>
+  <div class="campo"><label>Quem recebe <span class="muted">(nenhum marcado = todos)</span></label>
+    <div class="acoes-orc">{% for f in funcionarios %}<label class="check" style="margin:0 10px 0 0"><input type="checkbox" name="funcionarios" value="{{ f.id }}" style="width:auto" {{ 'checked' if e and e.funcionarios and f.id in e.funcionarios }}> {{ f.nome }}</label>{% endfor %}</div></div>
+  {% if e %}<label class="check"><input type="checkbox" name="ativo" value="1" style="width:auto" {{ 'checked' if e.ativo }}> ativo</label>{% endif %}
+  <div class="acoes-orc"><button class="btn">Salvar</button>{% if e %}<a class="btn sec" href="/rh/beneficios">Cancelar</a>{% endif %}</div>
+  <p class="dica">Item entregue: você marca “Entregue” na apuração e o custo entra nas despesas. Dinheiro junto com o salário: soma no salário do mês e sai no holerite. Dinheiro à parte: pague por Pix pelo Inter ou registre que pagou por fora.</p>
+</form>
+{% endblock %}

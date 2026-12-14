@@ -60,12 +60,15 @@ def _holerite(p, abatidos, h, previa):
     if h["he_min"]:
         lin.append([Paragraph(f"Horas extras do banco de horas (+{h['adicional']:g}%)", sTxt),
                     Paragraph(f"{_hm(h['he_min'])} h", sTxt), Paragraph(brl(h["he_valor"]), sDir), ""])
+    for b in h.get("beneficios") or []:
+        lin.append([Paragraph(escape(f"Benefício — {b['nome']}"), sTxt), Paragraph("mensal", sTxt),
+                    Paragraph(brl(b["valor"]), sDir), ""])
     desc = 0
     for a in abatidos:
         lin.append([Paragraph(escape(f"Adiantamento de {a.data:%d/%m/%Y}" + (f" — {a.descricao}" if a.descricao else "")), sTxt),
                     "", "", Paragraph(brl(a.valor), sDir)])
         desc += a.valor
-    bruto = h["salario"] + (h["he_valor"] or 0)
+    bruto = h["salario"] + (h["he_valor"] or 0) + sum(b["valor"] for b in h.get("beneficios") or [])
     lin.append([Paragraph("<b>Totais</b>", sTxt), "", Paragraph(f"<b>{brl(bruto)}</b>", sDir),
                 Paragraph(f"<b>{brl(desc)}</b>", sDir)])
     el += [_tabela(lin, W), Spacer(1, 2 * mm),
@@ -93,6 +96,9 @@ def _holerite(p, abatidos, h, previa):
         if hs["proxima"] and not h["he_min"]:
             el.append(Paragraph(escape(f"O saldo positivo do banco de horas é pago na folha de "
                                        f"{hs['proxima'][5:]}/{hs['proxima'][:4]}."), sPeq))
+    if h.get("entregues"):
+        el += [Spacer(1, 4 * mm), Paragraph("BENEFÍCIOS DO MÊS ENTREGUES À PARTE", sCab),
+               Paragraph(escape("; ".join(f"{n}" + (f" em {d:%d/%m/%Y}" if d else "") for n, d in h["entregues"])) + ".", sTxt)]
     el += [Spacer(1, 4 * mm),
            Paragraph("Demonstrativo do pagamento combinado. Encargos e descontos legais (INSS, FGTS, IRRF), quando houver, "
                      "não fazem parte deste documento.", sPeq)]

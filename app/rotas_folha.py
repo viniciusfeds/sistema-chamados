@@ -157,7 +157,15 @@ def _holerite(db, fu, comp, hoje, ln=None):
     ln = ln or folha.calcular(db, fu, comp, hoje)
     return {"comp": comp, "comp_rotulo": folha.comp_rotulo(comp), "salario": fu.salario or 0, "he_min": ln["he_min"],
             "he_valor": ln["he_valor"], "horas": ln["horas"], "vencimento": ln["vencimento"],
-            "valor_hora": folha.valor_hora(fu), "adicional": config.FOLHA_HE_ADICIONAL}
+            "valor_hora": folha.valor_hora(fu), "adicional": config.FOLHA_HE_ADICIONAL,
+            "beneficios": ln["beneficios"], "entregues": _entregues(db, fu, comp)}
+
+
+def _entregues(db, fu, comp):
+    from .models import BeneficioConcessao
+    return [(c.beneficio.nome, c.entregue_em) for c in db.scalars(select(BeneficioConcessao).where(
+        BeneficioConcessao.funcionario_id == fu.id, BeneficioConcessao.competencia == comp,
+        BeneficioConcessao.status.in_(("entregue", "pago")))).all()]
 
 
 @app.get("/rh/folha/{pid}/recibo.pdf")

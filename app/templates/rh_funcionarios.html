@@ -36,6 +36,7 @@
   <div class="grid3">
     <div class="campo"><label>Cargo</label><input name="cargo" value="{{ e.cargo or '' }}" placeholder="Ex.: Técnico de CFTV"></div>
     <div class="campo"><label>Admissão</label><input type="date" name="admissao" value="{{ e.admissao.isoformat() if e.admissao else '' }}"></div>
+    <div class="campo"><label>Horário de entrada <span class="muted">(opcional)</span></label><input type="time" name="hora_entrada" value="{{ e.hora_entrada.strftime('%H:%M') if e.hora_entrada else '' }}"><div class="dica">Para contar atrasos nos benefícios (ex.: cesta básica).</div></div>
     <div class="campo"><label>Salário mensal (R$)</label><input name="salario" inputmode="decimal" value="{{ e.salario|brl if e.salario else '' }}" placeholder="Ex.: 2.000,00"><div class="dica">Usado na folha de pagamento.</div></div>
     <div class="campo"><label>Dia do pagamento</label><input name="dia_pagamento" inputmode="numeric" value="{{ e.dia_pagamento or 10 }}"></div>
     <div class="campo"><label>Chave Pix — tipo</label><select name="pix_tipo"><option value="">—</option>{% for k, r in TIPOS_PIX.items() %}<option value="{{ k }}" {{ 'selected' if e.pix_tipo == k }}>{{ r }}</option>{% endfor %}</select></div>

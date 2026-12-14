@@ -4182,3 +4182,103 @@ def test_planilha_de_pagamentos_cores_por_situacao(monkeypatch):
     assert "text/csv" in csvr.headers["content-type"] and "SAAE Planilha" in csvr.text and "Jan;Fev" in csvr.text
     assert "Planilha de pagamentos" in adm.get("/financeiro").text
     assert entrar("tec@t.com").get("/financeiro/planilha-pagamentos", follow_redirects=False).status_code == 403
+
+
+def test_beneficios_cesta_basica_pelo_ponto_e_na_folha(monkeypatch):
+    from datetime import datetime as dt, time as tm, timedelta as td
+    from app import beneficios, config, folha, ponto
+    from app.models import BeneficioConcessao, BeneficioRH, ContaPagar, Funcionario, PagamentoFuncionario
+    monkeypatch.setattr(config, "FOLHA_PAGA_MES_SEGUINTE", True)
+    monkeypatch.setattr(config, "FOLHA_HE_MESES", "0")
+    monkeypatch.setattr(config, "FOLHA_PIX_INTER", False)
+    hoje = date.today()
+    ano = hoje.year - 1
+    comp = f"{ano}-03"
+    adm = entrar("admin@t.com")
+    with SessionLocal() as db:
+        pontual = Funcionario(nome="Paulo Pontual", salario=200000, jornada=[480] * 5 + [0, 0], admissao=date(ano, 1, 1), banco_inicio=date(ano, 1, 1),
+                              hora_entrada=tm(8, 0), tolerancia_min=10)
+        atrasado = Funcionario(nome="Ari Atrasado", salario=200000, jornada=[480] * 5 + [0, 0], admissao=date(ano, 1, 1), banco_inicio=date(ano, 1, 1),
+                               hora_entrada=tm(8, 0), tolerancia_min=10)
+        db.add_all([pontual, atrasado]); db.commit()
+        pid_, aid = pontual.id, atrasado.id
+        n_atraso = 0
+        d = date(ano, 3, 1)
+        while d.month == 3:
+            if d.weekday() < 5 and d not in ponto.mapa_feriados(db, d, d):
+                for fu in (pontual, atrasado):
+                    ent = tm(8, 5)
+                    if fu is atrasado and n_atraso < 5:
+                        ent = tm(8, 25)
+                    for h in (ent, tm(12), tm(13), tm(17, 20) if ent == tm(8, 25) else tm(17)):
+                        ponto.registrar(db, fu, dt.combine(d, h), origem="admin")
+                n_atraso += 1
+            d += td(days=1)
+        assert beneficios.contar(db, db.get(Funcionario, aid), comp, hoje)["atrasos"] == 5
+        assert beneficios.contar(db, db.get(Funcionario, pid_), comp, hoje)["atrasos"] == 0   # 08:05 está na tolerância
+    pg = adm.get("/rh/beneficios").text
+    assert "Nenhum benefício cadastrado" in pg
+    adm.post("/rh/beneficios/salvar", data={"csrf": _csrf(pg), "nome": "Cesta básica", "forma": "entrega", "valor": "180,00",
+                                            "max_atrasos": "5", "funcionarios": [str(pid_), str(aid)]})
+    assert "precisa de valor" in adm.post("/rh/beneficios/salvar", data={"csrf": _csrf(pg), "nome": "Bônus", "forma": "folha"}).text
+    adm.post("/rh/beneficios/salvar", data={"csrf": _csrf(pg), "nome": "Bônus assiduidade", "forma": "folha", "valor": "100,00",
+                                            "max_faltas": "1", "funcionarios": [str(pid_), str(aid)]})
+    with SessionLocal() as db:
+        cesta = db.scalar(select(BeneficioRH).where(BeneficioRH.nome == "Cesta básica")); cid = cesta.id
+        bonus = db.scalar(select(BeneficioRH).where(BeneficioRH.nome == "Bônus assiduidade")); bid = bonus.id
+        assert cesta.regra_texto == "perde com 5 atrasos no mês"
+        ap = dict((b.nome, {a["fu"].nome: a for a in ls}) for b, ls in beneficios.apuracao(db, comp, hoje))
+        assert ap["Cesta básica"]["Paulo Pontual"]["direito"] and not ap["Cesta básica"]["Ari Atrasado"]["direito"]
+        assert "5 atraso(s)" in ap["Cesta básica"]["Ari Atrasado"]["motivos"][0]
+        assert ap["Bônus assiduidade"]["Ari Atrasado"]["direito"]                 # atrasos não contam para o bônus
+    pg = adm.get(f"/rh/beneficios?mes={comp}").text
+    assert "Apuração de 03/" in pg and "Sem direito" in pg and "Tem direito" in pg and "Entregue" in pg
+    tok = _csrf(pg)
+    acao = lambda **k: adm.post("/rh/beneficios/acao", data=dict({"csrf": tok, "mes": comp}, **k))
+    # entrega da cesta para quem tem direito; quem não tem é barrado
+    r = acao(operacao="entregar", beneficio_id=cid, funcionario_id=pid_, data=f"{ano}-04-05")
+    assert "Cesta básica entregue a Paulo Pontual" in r.text, re.findall(r'class="flash[^"]*">([^<]*)', r.text)
+    assert "não tem direito" in acao(operacao="entregar", beneficio_id=cid, funcionario_id=aid).text
+    assert "Informe o motivo" in acao(operacao="negar", beneficio_id=bid, funcionario_id=aid).text
+    # decisão manual: conceder mesmo assim (atraso justificado)
+    r = acao(operacao="conceder", beneficio_id=cid, funcionario_id=aid, motivo="atrasos justificados")
+    assert "concedido a Ari Atrasado mesmo fora da regra" in r.text and "atrasos justificados" in r.text
+    acao(operacao="entregar", beneficio_id=cid, funcionario_id=aid, data=f"{ano}-04-05")
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count(ContaPagar.id)).where(ContaPagar.descricao.like("Cesta básica — %"))) == 2
+        c = db.scalar(select(BeneficioConcessao).where(BeneficioConcessao.funcionario_id == pid_, BeneficioConcessao.beneficio_id == cid))
+        assert c.status == "entregue" and c.entregue_em == date(ano, 4, 5)
+    # negar o bônus do Ari neste mês; o do Paulo entra no salário
+    acao(operacao="negar", beneficio_id=bid, funcionario_id=aid, motivo="advertência")
+    with SessionLocal() as db:
+        lp = folha.calcular(db, db.get(Funcionario, pid_), comp, hoje)
+        la = folha.calcular(db, db.get(Funcionario, aid), comp, hoje)
+        assert lp["beneficios"] == [{"id": bid, "nome": "Bônus assiduidade", "valor": 10000}] and lp["bruto"] == 210000
+        assert la["beneficios"] == [] and la["bruto"] == 200000
+    r = adm.post("/rh/folha/salario", data={"csrf": tok, "funcionario_id": pid_, "mes": comp, "como": "manual", "confere": "210000"})
+    assert "registrado" in r.text
+    with SessionLocal() as db:
+        p = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.funcionario_id == pid_, PagamentoFuncionario.tipo == "salario"))
+        assert p.valor == 210000 and p.beneficios[0]["nome"] == "Bônus assiduidade"; spid = p.id
+        c = db.scalar(select(BeneficioConcessao).where(BeneficioConcessao.funcionario_id == pid_, BeneficioConcessao.beneficio_id == bid))
+        assert c.status == "na_folha" and c.pagamento_id == spid
+    hol = adm.get(f"/rh/folha/{spid}/recibo.pdf")
+    assert hol.content.startswith(b"%PDF")
+    # cancelar o salário volta o bônus para pendente
+    adm.post(f"/rh/folha/{spid}/cancelar", data={"csrf": tok})
+    with SessionLocal() as db:
+        c = db.scalar(select(BeneficioConcessao).where(BeneficioConcessao.funcionario_id == pid_, BeneficioConcessao.beneficio_id == bid))
+        assert c.status == "pendente" and c.pagamento_id is None
+    # benefício em dinheiro à parte: registrado como pago por fora
+    adm.post("/rh/beneficios/salvar", data={"csrf": tok, "nome": "Vale gás", "forma": "pix", "valor": "120,00"})
+    with SessionLocal() as db:
+        vg = db.scalar(select(BeneficioRH).where(BeneficioRH.nome == "Vale gás")).id
+    r = acao(operacao="pagar_registro", beneficio_id=vg, funcionario_id=aid)
+    assert "Vale gás de R$ 120,00 para Ari Atrasado: registrado como pago" in r.text
+    assert "Já foi entregue/pago" in acao(operacao="pagar_registro", beneficio_id=vg, funcionario_id=aid).text
+    with SessionLocal() as db:
+        pg_ = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.tipo == "beneficio"))
+        assert pg_.valor == 12000 and not pg_.desconta
+    pf = adm.get("/rh/funcionarios?novo=1").text
+    assert 'name="hora_entrada"' in pf
+    assert entrar("tec@t.com").get("/rh/beneficios", follow_redirects=False).status_code == 403

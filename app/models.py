@@ -1073,6 +1073,7 @@ class Funcionario(Base):
     banco_saldo_inicial: Mapped[int] = mapped_column(Integer, default=0)      # minutos
     exige_local: Mapped[bool] = mapped_column(Boolean, default=True)         # sinaliza batida fora dos locais
     salario: Mapped[int | None] = mapped_column(Integer, nullable=True)       # centavos por mês (folha)
+    hora_entrada: Mapped[time | None] = mapped_column(Time, nullable=True)   # para contar atrasos (benefícios)
     dia_pagamento: Mapped[int | None] = mapped_column(Integer, nullable=True, default=10)
     pix_tipo: Mapped[str | None] = mapped_column(String(10), nullable=True)  # cpf / cnpj / telefone / email / aleatoria
     pix_chave: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -1519,7 +1520,7 @@ class MovimentoEstoque(Base):
 
 
 TIPOS_PAGAMENTO_RH = {"salario": "Salário", "adiantamento": "Adiantamento (vale)", "transporte": "Vale-transporte",
-                      "refeicao": "Refeição", "outro": "Outro pagamento"}
+                      "refeicao": "Refeição", "beneficio": "Benefício", "outro": "Outro pagamento"}
 STATUS_PAGAMENTO_RH = {"pago": ("Pago", "#2E7D4F"), "pendente": ("Aguardando o banco", "#B07A00"),
                        "agendado": ("Agendado", "#1F5FA8"),
                        "falhou": ("Não saiu", "#B3261E"), "cancelado": ("Cancelado", "#8A94A3")}
@@ -1538,6 +1539,7 @@ class PagamentoFuncionario(Base):
     bruto: Mapped[int | None] = mapped_column(Integer, nullable=True)          # salário antes dos descontos
     he_minutos: Mapped[int | None] = mapped_column(Integer, nullable=True)     # horas extras pagas (banco de horas)
     he_valor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    beneficios: Mapped[list | None] = mapped_column(JSON, nullable=True)       # benefícios em dinheiro somados ao salário
     descricao: Mapped[str | None] = mapped_column(String(200), nullable=True)
     desconta: Mapped[bool] = mapped_column(Boolean, default=False)             # entra como desconto no próximo salário
     abatido_em_id: Mapped[int | None] = mapped_column(ForeignKey("rh_pagamentos.id", ondelete="SET NULL"), nullable=True)
@@ -1586,3 +1588,53 @@ class DespesaChamado(Base):
 
     chamado = relationship("Chamado")
     pago_por = relationship("Usuario", foreign_keys=[pago_por_id])
+
+
+FORMAS_BENEFICIO = {"entrega": "Entregue (item: cesta básica, kit…)", "folha": "Em dinheiro, junto com o salário",
+                    "pix": "Em dinheiro, pago à parte (Pix ou por fora)"}
+
+
+class BeneficioRH(Base):
+    """Benefício dado aos funcionários (ex.: cesta básica), com as regras para ter direito no mês."""
+    __tablename__ = "rh_beneficios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    descricao: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    forma: Mapped[str] = mapped_column(String(10), default="entrega")
+    valor: Mapped[int] = mapped_column(Integer, default=0)            # centavos (dinheiro) ou custo estimado (entrega)
+    max_atrasos: Mapped[int | None] = mapped_column(Integer, nullable=True)   # perde o direito COM este nº de atrasos
+    max_faltas: Mapped[int | None] = mapped_column(Integer, nullable=True)    # perde o direito com este nº de faltas
+    funcionarios: Mapped[list | None] = mapped_column(JSON, nullable=True)    # ids; vazio = todos
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def regra_texto(self):
+        r = []
+        if self.max_atrasos:
+            r.append(f"perde com {self.max_atrasos} atraso{'s' if self.max_atrasos > 1 else ''} no mês")
+        if self.max_faltas:
+            r.append(f"perde com {self.max_faltas} falta{'s' if self.max_faltas > 1 else ''} no mês")
+        return "; ".join(r) or "sem regra: todos têm direito"
+
+
+class BeneficioConcessao(Base):
+    """O benefício de um funcionário num mês: decisão manual, entrega ou pagamento."""
+    __tablename__ = "rh_beneficio_concessoes"
+    __table_args__ = (UniqueConstraint("beneficio_id", "funcionario_id", "competencia"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    beneficio_id: Mapped[int] = mapped_column(ForeignKey("rh_beneficios.id", ondelete="CASCADE"), index=True)
+    funcionario_id: Mapped[int] = mapped_column(ForeignKey("rh_funcionarios.id", ondelete="CASCADE"), index=True)
+    competencia: Mapped[str] = mapped_column(String(7), index=True)
+    decisao: Mapped[str | None] = mapped_column(String(10), nullable=True)   # conceder / negar (manual, vence a regra)
+    motivo: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="pendente")       # pendente / entregue / pago / na_folha
+    entregue_em: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pagamento_id: Mapped[int | None] = mapped_column(ForeignKey("rh_pagamentos.id", ondelete="SET NULL"), nullable=True)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    beneficio = relationship("BeneficioRH")
+    funcionario = relationship("Funcionario")

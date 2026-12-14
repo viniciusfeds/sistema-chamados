@@ -149,6 +149,7 @@
   <a href="/rh/ponto" class="{{ 'ativa' if ativa == 'ponto' }}">Espelho de ponto</a>
   <a href="/rh/ajustes" class="{{ 'ativa' if ativa == 'ajustes' }}">Ajustes{% set n = ajustes_pendentes() %}{% if n %} <b class="badge-alerta" style="position:static">{{ n }}</b>{% endif %}</a>
   <a href="/rh/folha" class="{{ 'ativa' if ativa == 'folha' }}">Folha de pagamento{% set nf = folha_a_pagar() %}{% if nf %} <b class="badge-alerta" style="position:static">{{ nf }}</b>{% endif %}</a>
+  <a href="/rh/beneficios" class="{{ 'ativa' if ativa == 'beneficios' }}">Benefícios</a>
   <a href="/rh/funcionarios" class="{{ 'ativa' if ativa == 'funcionarios' }}">Funcionários</a>
   <a href="/rh/locais" class="{{ 'ativa' if ativa == 'locais' }}">Locais e feriados</a>
 </nav>
