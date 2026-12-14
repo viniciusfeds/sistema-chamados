@@ -226,6 +226,17 @@ SECOES = [
         Campo("HORAS_PADRAO_CHAMADO", "Horas por chamado quando não informadas", "num",
               "Usado nos chamados sem “Horas gastas” preenchidas.", minimo=0, maximo=100),
     ]),
+    ("assistente", "Assistente por voz (IA)",
+     "Fale com o Nexus: “abre um orçamento para o condomínio X com os itens…”. Usa a IA Claude, da Anthropic: crie "
+     "uma chave em console.anthropic.com (cobrança por uso, centavos por comando). O assistente só cria orçamentos "
+     "como rascunho e consulta informações: não envia nada a clientes nem mexe em pagamentos.", [
+        Campo("IA_ASSISTENTE", "Ligar o assistente", "bool"),
+        Campo("IA_CHAVE", "Chave da API (Anthropic)", "senha", "Começa com sk-ant-. Fica guardada cifrada."),
+        Campo("IA_MODELO", "Modelo", "escolha",
+              "Sonnet entende melhor pedidos longos; Haiku é mais rápido e mais barato.",
+              opcoes={"claude-sonnet-5-5": "Claude Sonnet 5.5 (recomendado)", "claude-haiku-5-5": "Claude Haiku 5.5 (econômico)",
+                      "claude-opus-5-5": "Claude Opus 5.5 (mais capaz, mais caro)"}),
+    ]),
     ("pagarinter", "Contas a pagar pelo Inter",
      "Pagar boletos e Pix copia e cola direto de Financeiro → Contas a pagar. A integração do Inter precisa das "
      "permissões “Pagamento de boleto” e “Pagamento Pix”. Cada pagamento só sai depois do seu clique.", [

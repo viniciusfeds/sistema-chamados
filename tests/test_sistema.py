@@ -4057,3 +4057,84 @@ def test_agenda_de_pagamentos():
     assert "recorrente, ainda não lançada" not in pg.split("Lista do mês")[1].split("SaaS Agenda")[1][:300]
     assert "Agenda de pagamentos" in adm.get("/financeiro").text
     assert entrar("tec@t.com").get("/financeiro/agenda-pagamentos", follow_redirects=False).status_code == 403
+
+
+def test_assistente_por_voz_cria_orcamento_em_rascunho(monkeypatch):
+    import io
+    import json as _js
+    from app import assistente, config
+    from app.models import ClienteFiscal, ItemCatalogo, Orcamento
+    monkeypatch.setattr(config, "IA_ASSISTENTE", False)
+    adm = entrar("admin@t.com")
+    pg = adm.get("/assistente").text
+    assert "Assistente por voz" in pg and "está desligado" in pg
+    r = adm.post("/assistente/mensagem", data={"csrf": _csrf(pg), "texto": "oi"})
+    assert r.status_code == 400 and "desligado" in r.json()["erro"]
+    monkeypatch.setattr(config, "IA_ASSISTENTE", True)
+    monkeypatch.setattr(config, "IA_CHAVE", "")
+    assert "chave da API" in adm.post("/assistente/mensagem", data={"csrf": _csrf(pg), "texto": "oi"}).json()["erro"]
+    monkeypatch.setattr(config, "IA_CHAVE", "sk-ant-teste")
+    monkeypatch.setattr(config, "IA_MODELO", "claude-sonnet-5-5")
+    with SessionLocal() as db:
+        cf = ClienteFiscal(documento="11444777000161", razao_social="Condomínio UP Lago dos Patos")
+        cat = ItemCatalogo(tipo="produto", descricao="Câmera bullet 2MP", unidade="UN", preco=32000, custo=18000)
+        db.add_all([cf, cat]); db.commit(); cfid, catid = cf.id, cat.id
+    pedidos = []
+    roteiro = [
+        {"stop_reason": "tool_use", "content": [{"type": "text", "text": "Vou procurar."},
+                                                {"type": "tool_use", "id": "t1", "name": "buscar_clientes", "input": {"texto": "Lago dos Patos"}}]},
+        {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t2", "name": "criar_orcamento", "input": {
+            "cliente_fiscal_id": cfid, "titulo": "Instalação de câmeras",
+            "itens": [{"descricao": "Câmera bullet 2MP", "quantidade": 4, "valor_unitario": 300, "tipo": "produto", "catalogo_id": catid},
+                      {"descricao": "Mão de obra de instalação", "quantidade": 1, "valor_unitario": 450.5, "tipo": "servico"}]}}]},
+        {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Criei o orçamento em rascunho. Está certo?"}]},
+    ]
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def falso(req, timeout=90):
+        corpo = _js.loads(req.data.decode())
+        pedidos.append((dict(req.header_items()), corpo))
+        return R(_js.dumps(roteiro[len(pedidos) - 1]).encode())
+    monkeypatch.setattr(assistente.urllib.request, "urlopen", falso)
+    r = adm.post("/assistente/mensagem", data={"csrf": _csrf(pg), "texto": "Abre um orçamento para o UP Lago dos Patos com 4 câmeras a 300 e mão de obra 450,50",
+                                               "historico": "[]"})
+    d = r.json()
+    assert r.status_code == 200 and d["resposta"].startswith("Criei o orçamento") and d["acoes"][0]["rotulo"].startswith("Abrir orçamento")
+    cab, corpo = pedidos[0]
+    assert cab.get("X-api-key") == "sk-ant-teste" and cab.get("Anthropic-version") == "2023-06-01"
+    assert corpo["model"] == "claude-sonnet-5-5" and "temperature" not in corpo and "tool_choice" not in corpo
+    assert {t["name"] for t in corpo["tools"]} >= {"buscar_clientes", "criar_orcamento", "consultar_chamados"}
+    # o resultado da busca voltou para a IA como tool_result
+    res = pedidos[1][1]["messages"][-1]["content"][0]
+    assert res["type"] == "tool_result" and res["tool_use_id"] == "t1" and "UP Lago dos Patos" in res["content"]
+    with SessionLocal() as db:
+        o = db.scalar(select(Orcamento).where(Orcamento.cliente_fiscal_id == cfid))
+        assert o.status == "rascunho" and len(o.itens) == 2
+        assert sorted((i.tipo, i.quantidade, i.valor_unitario) for i in o.itens) == [("produto", 4, 30000), ("servico", 1, 45050)]
+        assert next(i for i in o.itens if i.tipo == "produto").custo_unitario == 18000
+        num = o.numero
+        # o assistente não altera orçamento que já saiu do rascunho
+        o.status = "enviado"; db.commit()
+        u = db.scalar(select(Usuario).where(Usuario.papel == "admin"))
+        acoes = []
+        assert "não está em rascunho" in assistente.executar(db, u, "adicionar_itens_orcamento",
+                                                             {"numero": num, "itens": [{"descricao": "x", "quantidade": 1, "valor_unitario": 1, "tipo": "servico"}]}, acoes)["erro"]
+        assert "erro" in assistente.executar(db, u, "criar_orcamento", {"cliente_fiscal_id": cfid, "titulo": "x",
+                                                                        "itens": [{"descricao": "x", "quantidade": -1, "valor_unitario": 1, "tipo": "servico"}]}, acoes)
+        assert "clientes" in assistente.executar(db, u, "buscar_clientes", {"texto": "lago"}, acoes)
+        assert assistente.executar(db, u, "buscar_catalogo", {"texto": "bullet"}, acoes)["itens"][0]["preco_reais"] == 320.0
+        assert "total_em_aberto" in assistente.executar(db, u, "consultar_chamados", {}, acoes)
+        assert "a_pagar" in assistente.executar(db, u, "contas_a_vencer", {"dias": 7}, acoes)
+        assert "desconhecida" in assistente.executar(db, u, "apagar_tudo", {}, acoes)["erro"]
+    # chave recusada
+    import urllib.error
+    def recusa(req, timeout=90):
+        raise urllib.error.HTTPError(req.full_url, 401, "x", {}, io.BytesIO(b'{"error":{"message":"invalid x-api-key"}}'))
+    monkeypatch.setattr(assistente.urllib.request, "urlopen", recusa)
+    assert "foi recusada" in adm.post("/assistente/mensagem", data={"csrf": _csrf(pg), "texto": "oi"}).json()["erro"]
+    # técnico não usa
+    assert entrar("tec@t.com").get("/assistente", follow_redirects=False).status_code == 403
+    assert 'class="assist-flutuante"' in adm.get("/").text

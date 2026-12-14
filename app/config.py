@@ -150,6 +150,9 @@ INTER_CLIENT_ID = os.environ.get("INTER_CLIENT_ID", "")
 INTER_CLIENT_SECRET = os.environ.get("INTER_CLIENT_SECRET", "")
 INTER_CONTA = os.environ.get("INTER_CONTA", "")                         # x-conta-corrente (opcional)
 INTER_DIAS_AGENDA = int(os.environ.get("INTER_DIAS_AGENDA", "30"))      # dias após o vencimento até expirar
+IA_ASSISTENTE = os.environ.get("IA_ASSISTENTE", "0") == "1"              # assistente por voz (Claude)
+IA_CHAVE = os.environ.get("IA_CHAVE", "")                                  # chave da API da Anthropic
+IA_MODELO = os.environ.get("IA_MODELO", "claude-sonnet-5-5")
 PAGAR_INTER = os.environ.get("PAGAR_INTER", "0") == "1"                   # pagar contas (boleto/Pix) pelo Inter
 PAGAR_INTER_LIMITE = float(os.environ.get("PAGAR_INTER_LIMITE", "5000"))   # R$ máximo por pagamento
 FOLHA_PAGA_MES_SEGUINTE = os.environ.get("FOLHA_PAGA_MES_SEGUINTE", "1") == "1"   # dezembro é pago em janeiro

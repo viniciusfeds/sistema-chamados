@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 1.43.0 — 2026-12-14
+- **Assistente por voz** (botão de microfone no canto da tela e menu *Assistente por voz*): toque e fale — “abre um
+  orçamento para o condomínio UP Lago dos Patos: quatro câmeras a trezentos reais e mão de obra de quatrocentos e
+  cinquenta”. O Nexus entende o pedido com a IA Claude, acha o cliente e os itens do catálogo, cria o orçamento em
+  **rascunho** e responde em voz alta com o número, os itens e o total para você conferir; dá para corrigir falando
+  (“tira o item dois”, “acrescenta um rack”). Também responde “quais chamados estão abertos no condomínio X” e “o
+  que vence esta semana”. Envia sozinho depois de 2,6 s de silêncio; o modo mãos livres volta a ouvir depois de
+  responder. Funciona digitando também
+- Por segurança o assistente só consulta e cria/ajusta orçamentos em rascunho: não envia ao cliente, não aprova,
+  não paga e não apaga. Liga em Configurações → Assistente por voz, com a chave da API da Anthropic (cobrança por
+  uso). Só administradores
+
 ## 1.42.0 — 2026-12-14
 - **Folha por competência**: a folha é do mês trabalhado e é paga no mês seguinte (ex.: o ponto de dezembro fecha a
   folha de dezembro, paga no dia 10 de janeiro). A tela abre direto na folha que está para pagar. Liga/desliga em

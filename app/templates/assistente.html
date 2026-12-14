@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block titulo %}Assistente{% endblock %}
+{% block conteudo %}
+<div class="cab"><div><h1>Assistente por voz</h1>
+  <div class="muted">Fale o que precisa: “Nexus, abre um orçamento para o condomínio UP Lago dos Patos: item um, quatro câmeras a trezentos reais cada…”. Ele cria o orçamento como rascunho e lê o resumo para você conferir.</div></div></div>
+{% if not ligado %}<div class="card aviso-card">O assistente está desligado. Ligue e informe a chave da API em <a href="/admin/configuracoes#assistente">Configurações → Assistente por voz</a>.</div>{% endif %}
+<div class="card assist">
+  <button type="button" id="mic" class="assist-mic" aria-label="Toque para falar" {{ 'disabled' if not ligado }}>
+    <svg viewBox="0 0 24 24" width="46" height="46" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>
+  </button>
+  <div id="estado" class="assist-estado">{{ 'Toque no microfone e fale' if ligado else 'Assistente desligado' }}</div>
+  <div id="ouvindo" class="assist-ouvindo" aria-live="polite"></div>
+  <div class="acoes-orc" style="justify-content:center;margin-top:6px">
+    <label class="check" style="margin:0"><input type="checkbox" id="falar" checked style="width:auto"> ler a resposta em voz alta</label>
+    <label class="check" style="margin:0"><input type="checkbox" id="continuo" style="width:auto"> continuar ouvindo depois de responder (mãos livres)</label>
+  </div>
+</div>
+<div class="card" id="conversa-card">
+  <div id="conversa" class="assist-conversa"><p class="muted" id="vazio">A conversa aparece aqui.</p></div>
+  <form id="digitar" class="acoes-orc" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input id="texto" placeholder="Ou digite o pedido…" style="flex:1;min-width:200px" autocomplete="off" {{ 'disabled' if not ligado }}>
+    <button class="btn" {{ 'disabled' if not ligado }}>Enviar</button>
+    <button type="button" class="btn sec" id="limpar">Nova conversa</button>
+  </form>
+  <p class="dica">O assistente só consulta informações e cria ou ajusta orçamentos em rascunho. Enviar ao cliente, aprovar e pagar continuam sendo feitos por você na tela. No celular, use pelo navegador (Chrome ou Safari) com o site em https.</p>
+</div>
+<script>
+(function () {
+  var csrf = document.querySelector('#digitar input[name=csrf]').value;
+  var hist = [];
+  try { hist = JSON.parse(sessionStorage.getItem('assist_hist') || '[]'); } catch (e) { hist = []; }
+  var conv = document.getElementById('conversa'), estado = document.getElementById('estado'),
+      ouvindo = document.getElementById('ouvindo'), mic = document.getElementById('mic');
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null, gravando = false, ocupado = false, finalTxt = '', silencio = null;
+
+  function guardar() { try { sessionStorage.setItem('assist_hist', JSON.stringify(hist.slice(-20))); } catch (e) {} }
+  function bolha(de, texto, acoes) {
+    var v = document.getElementById('vazio'); if (v) v.remove();
+    var d = document.createElement('div'); d.className = 'assist-msg ' + de;
+    d.textContent = texto;
+    (acoes || []).forEach(function (a) {
+      var l = document.createElement('a'); l.href = a.link; l.className = 'btn peq sec'; l.textContent = a.rotulo;
+      l.style.marginTop = '6px'; l.style.display = 'inline-block'; d.appendChild(document.createElement('br')); d.appendChild(l);
+    });
+    conv.appendChild(d); conv.scrollTop = conv.scrollHeight;
+  }
+  hist.forEach(function (h) { bolha(h.de, h.texto); });
+
+  function falar(texto, depois) {
+    if (!document.getElementById('falar').checked || !window.speechSynthesis) { if (depois) depois(); return; }
+    var u = new SpeechSynthesisUtterance(texto); u.lang = 'pt-BR'; u.rate = 1.05;
+    var vozes = speechSynthesis.getVoices().filter(function (v) { return /pt(-|_)BR/i.test(v.lang); });
+    if (vozes.length) u.voice = vozes[0];
+    u.onend = function () { if (depois) depois(); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+
+  function enviar(texto) {
+    texto = (texto || '').trim();
+    if (!texto || ocupado) return;
+    ocupado = true; estado.textContent = 'Pensando…'; mic.classList.add('pensando');
+    bolha('voce', texto);
+    var corpo = new URLSearchParams({csrf: csrf, texto: texto, historico: JSON.stringify(hist.slice(-12))});
+    hist.push({de: 'voce', texto: texto}); guardar();
+    fetch('/assistente/mensagem', {method: 'POST', body: corpo, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var resp = d.erro || d.resposta || 'Sem resposta.';
+        bolha(d.erro ? 'erro' : 'assistente', resp, d.acoes);
+        if (!d.erro) { hist.push({de: 'assistente', texto: resp}); guardar(); }
+        estado.textContent = 'Toque no microfone e fale';
+        falar(resp, function () { if (document.getElementById('continuo').checked && !d.erro) ouvir(); });
+      })
+      .catch(function () { bolha('erro', 'Sem conexão com o Nexus. Tente de novo.'); estado.textContent = 'Toque no microfone e fale'; })
+      .finally(function () { ocupado = false; mic.classList.remove('pensando'); });
+  }
+
+  function parar(mandar) {
+    clearTimeout(silencio);
+    if (rec && gravando) { try { rec.stop(); } catch (e) {} }
+    gravando = false; mic.classList.remove('ativo');
+    var t = finalTxt.trim(); finalTxt = ''; ouvindo.textContent = '';
+    if (mandar && t) enviar(t);
+    else if (!ocupado) estado.textContent = 'Toque no microfone e fale';
+  }
+
+  function ouvir() {
+    if (!SR) { estado.textContent = 'Este navegador não reconhece voz. Use o Chrome, o Edge ou o Safari, ou digite abaixo.'; return; }
+    if (gravando || ocupado) return;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    rec = new SR(); rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = true;
+    finalTxt = '';
+    rec.onresult = function (ev) {
+      var parcial = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) finalTxt += ev.results[i][0].transcript + ' ';
+        else parcial += ev.results[i][0].transcript;
+      }
+      ouvindo.textContent = (finalTxt + parcial).trim();
+      clearTimeout(silencio);
+      silencio = setTimeout(function () { parar(true); }, 2600);      // 2,6 s calado: manda
+    };
+    rec.onerror = function (e) {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') estado.textContent = 'Permita o uso do microfone para o site.';
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') estado.textContent = 'Não consegui ouvir (' + e.error + ').';
+    };
+    rec.onend = function () { if (gravando) parar(true); };
+    try { rec.start(); } catch (e) { return; }
+    gravando = true; mic.classList.add('ativo'); estado.textContent = 'Ouvindo… (pare de falar para enviar, ou toque de novo)';
+  }
+
+  mic.addEventListener('click', function () { if (gravando) parar(true); else ouvir(); });
+  document.getElementById('digitar').addEventListener('submit', function (e) {
+    e.preventDefault(); var i = document.getElementById('texto'); enviar(i.value); i.value = '';
+  });
+  document.getElementById('limpar').addEventListener('click', function () {
+    hist = []; guardar(); conv.innerHTML = '<p class="muted" id="vazio">A conversa aparece aqui.</p>';
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  });
+  if (window.speechSynthesis) speechSynthesis.getVoices();
+})();
+</script>
+{% endblock %}
