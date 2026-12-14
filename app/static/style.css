@@ -550,3 +550,28 @@ body.com-menu main{max-width:1600px}
   color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:50}
 .assist-flutuante:focus-visible{outline:3px solid #1F5FA8;outline-offset:2px}
 @media print{.assist-flutuante{display:none}}
+
+/* planilha de pagamentos (v1.44) */
+.planilha-wrap{padding:0;overflow:auto;max-height:75vh}
+.planilha{border-collapse:separate;border-spacing:0;font-size:.8rem;min-width:1100px;width:100%}
+.planilha th{position:sticky;top:0;background:var(--laranja);color:#fff;font-size:.75rem;padding:7px 6px;text-align:center;z-index:2}
+.planilha th.pl-fixa{z-index:3;text-align:left}
+.planilha td{border-bottom:1px solid var(--linha);border-right:1px solid #F1F1EF;padding:3px;vertical-align:middle;text-align:center;min-width:68px}
+.planilha .pl-fixa{position:sticky;left:0;background:#fff;text-align:left;min-width:190px;max-width:220px;padding:6px 10px;z-index:1;border-right:2px solid var(--linha)}
+.planilha thead .pl-fixa{background:var(--laranja)}
+.planilha .pl-grupo td{background:#FAFAF8;font-weight:800;text-transform:uppercase;font-size:.72rem;color:var(--cinza);padding:6px 10px}
+.planilha .pl-grupo .pl-fixa{background:#FAFAF8}
+.planilha tfoot td{background:#FAFAF8;border-top:2px solid var(--linha);padding:6px 4px;position:sticky;bottom:0}
+.planilha tfoot .pl-fixa{background:#FAFAF8;z-index:2}
+.planilha .pl-total{text-align:right;padding-right:10px;min-width:110px}
+.planilha td.pl-mes-atual{background:#FFF8F2}
+.planilha th.pl-mes-atual{background:#B84A03}
+.pl-cel{display:block;border-radius:6px;padding:4px 3px;text-decoration:none;font-weight:700;color:#1E1E1E;line-height:1.2}
+.pl-cel .pl-dia{display:block;font-size:.68rem;font-weight:600;opacity:.8}
+.pl-pago,.leg-planilha .pl-pago{background:#CDEBD6;color:#14532D}
+.pl-vence,.leg-planilha .pl-vence{background:#FFE9A8;color:#6B4E00}
+.pl-vencido,.leg-planilha .pl-vencido{background:#F6C6C1;color:#7F1D1D}
+.pl-aberto,.leg-planilha .pl-aberto{background:#EEF1F5;color:#30394A}
+.pl-previsto,.leg-planilha .pl-previsto{background:#fff;color:#5F6B7A;border:1px dashed #9AA3AF}
+.leg-planilha{font-size:.82rem;color:var(--cinza);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.leg-planilha i{display:inline-block;width:14px;height:12px;border-radius:3px;margin-left:8px}

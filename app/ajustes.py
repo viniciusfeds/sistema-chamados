@@ -241,6 +241,8 @@ SECOES = [
      "Pagar boletos e Pix copia e cola direto de Financeiro → Contas a pagar. A integração do Inter precisa das "
      "permissões “Pagamento de boleto” e “Pagamento Pix”. Cada pagamento só sai depois do seu clique.", [
         Campo("PAGAR_INTER", "Pagar contas pelo Banco Inter", "bool"),
+        Campo("PAGAR_AVISO_DIAS", "Destacar em amarelo as contas que vencem em até (dias)", "int",
+              "Usado na Planilha de pagamentos.", minimo=0, maximo=30),
         Campo("PAGAR_INTER_LIMITE", "Valor máximo de cada pagamento (R$)", "num", minimo=1, maximo=1000000),
     ]),
     ("folha", "Folha de pagamento",

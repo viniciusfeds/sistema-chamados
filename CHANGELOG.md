@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 1.44.0 — 2026-12-14
+- **Planilha de pagamentos** (Financeiro → Planilha de pagamentos): visão do ano inteiro como uma planilha — cada
+  conta numa linha (recorrentes como água, luz e sistemas; folha por funcionário; avulsas e parceladas) e os 12
+  meses nas colunas, com o dia e o valor. Cores: **verde** pago, **amarelo** vence em até 5 dias (ajustável),
+  **vermelho** vencido sem pagar, cinza a vencer e tracejado as recorrentes previstas ainda não lançadas. Totais por
+  linha e por mês (com quanto está vencido e a pagar), filtro por categoria e "só em aberto", troca de ano e
+  exportação para Excel (CSV). Clique na célula abre a conta
+
 ## 1.43.0 — 2026-12-14
 - **Assistente por voz** (botão de microfone no canto da tela e menu *Assistente por voz*): toque e fale — “abre um
   orçamento para o condomínio UP Lago dos Patos: quatro câmeras a trezentos reais e mão de obra de quatrocentos e

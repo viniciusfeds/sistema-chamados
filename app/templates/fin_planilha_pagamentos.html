@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import abas_financeiro with context %}
+{% block titulo %}Planilha de pagamentos{% endblock %}
+{% block conteudo %}
+{{ abas_financeiro('planilha') }}
+{% set qs = ('&categoria=' ~ (f.categoria|urlencode) if f.categoria else '') ~ ('&abertos=1' if f.abertos else '') %}
+<div class="cab"><div><h1>Planilha de pagamentos · {{ ano }}</h1>
+  <div class="muted">Cada conta numa linha e os meses nas colunas. Água, luz, sistemas e o que se repete todo mês: cadastre em <a href="/financeiro/pagar/recorrentes">Despesas recorrentes</a>.</div></div>
+  <div class="acoes-orc"><a class="btn sec" href="?ano={{ ano - 1 }}{{ qs }}">← {{ ano - 1 }}</a>{% if ano != hoje.year %}<a class="btn sec" href="?ano={{ hoje.year }}{{ qs }}">{{ hoje.year }}</a>{% endif %}<a class="btn sec" href="?ano={{ ano + 1 }}{{ qs }}">{{ ano + 1 }} →</a>
+    <a class="btn sec" href="?ano={{ ano }}{{ qs }}&csv=1">⬇ Excel (CSV)</a></div></div>
+<div class="cards">
+  <a style="--c:#B3261E" href="?ano={{ ano }}&abertos=1"><b>{{ r.tot.vencido|rs }}</b><span>Vencido sem pagar</span></a>
+  <a style="--c:#B07A00" href="?ano={{ ano }}&abertos=1"><b>{{ r.tot.aberto|rs }}</b><span>A pagar (inclui previstos)</span></a>
+  <a style="--c:#2E7D4F"><b>{{ r.tot.pago|rs }}</b><span>Pago no ano</span></a>
+  <a style="--c:#555"><b>{{ r.tot.total|rs }}</b><span>Total do ano</span></a>
+</div>
+<div class="card"><form method="get" class="acoes-orc" style="align-items:center">
+  <input type="hidden" name="ano" value="{{ ano }}">
+  <select name="categoria" onchange="this.form.submit()" style="max-width:240px"><option value="">Todas as categorias</option>
+    {% for c in r.cats %}<option {{ 'selected' if f.categoria == c }}>{{ c }}</option>{% endfor %}</select>
+  <label class="check" style="margin:0"><input type="checkbox" name="abertos" value="1" {{ 'checked' if f.abertos }} onchange="this.form.submit()" style="width:auto"> só linhas com algo em aberto</label>
+  <span class="leg-planilha"><i class="pl-pago"></i>pago <i class="pl-vence"></i>vence em até {{ config.PAGAR_AVISO_DIAS }} dias <i class="pl-vencido"></i>vencido sem pagar <i class="pl-aberto"></i>a vencer <i class="pl-previsto"></i>previsto (recorrente ainda não lançada)</span>
+</form></div>
+<div class="card planilha-wrap">
+{% if r.linhas %}
+<table class="planilha">
+  <thead><tr><th class="pl-fixa">Conta</th>{% for m in MESES_CURTOS %}<th class="{{ 'pl-mes-atual' if ano == hoje.year and loop.index == hoje.month }}">{{ m }}</th>{% endfor %}<th>Total</th></tr></thead>
+  <tbody>
+  {% for g, xs in r.grupos %}
+    <tr class="pl-grupo"><td class="pl-fixa" colspan="1">{{ g }}</td><td colspan="13"></td></tr>
+    {% for x in xs %}<tr>
+      <td class="pl-fixa"><a href="{{ x.link }}"><b>{{ x.nome }}</b></a><div class="muted">{{ x.categoria }}{% if x.sub %} · {{ x.sub }}{% endif %}</div></td>
+      {% for m in range(1, 13) %}{% set c = x.meses.get(m) %}
+      <td class="{{ 'pl-mes-atual' if ano == hoje.year and m == hoje.month }}">{% if c %}<a class="pl-cel pl-{{ c.sit }}" href="{{ c.link }}" title="{% for it in c.itens %}{{ it.venc|data }} · {{ it.desc }} · {{ it.valor|brl }}{{ '\n' if not loop.last }}{% endfor %}">
+        <span class="pl-dia">dia {{ c.dia }}{% if c.itens|length > 1 %} · {{ c.itens|length }}x{% endif %}</span>{{ c.valor|rs }}</a>{% endif %}</td>
+      {% endfor %}
+      <td class="pl-total"><b>{{ x.total|rs }}</b>{% if x.pago and x.pago != x.total %}<div class="muted">pago {{ x.pago|rs }}</div>{% endif %}</td>
+    </tr>{% endfor %}
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><td class="pl-fixa"><b>Total do mês</b></td>{% for m in range(1, 13) %}<td class="{{ 'pl-mes-atual' if ano == hoje.year and m == hoje.month }}"><b>{{ r.col[m].total|rs if r.col[m].total else '' }}</b>{% if r.col[m].vencido %}<div style="color:#B3261E;font-size:.75rem">vencido {{ r.col[m].vencido|rs }}</div>{% endif %}{% if r.col[m].aberto %}<div style="color:#8A5A00;font-size:.75rem">a pagar {{ r.col[m].aberto|rs }}</div>{% endif %}</td>{% endfor %}<td class="pl-total"><b>{{ r.tot.total|rs }}</b></td></tr>
+  </tfoot>
+</table>
+{% else %}<p class="muted" style="padding:16px">Nenhuma conta neste ano{{ ' com esse filtro' if f.categoria or f.abertos }}. Lance as contas em <a href="/financeiro/pagar">Contas a pagar</a> ou as que se repetem em <a href="/financeiro/pagar/recorrentes">Despesas recorrentes</a>.</p>{% endif %}
+</div>
+<p class="dica">Clique numa célula para abrir a conta (ou a despesa recorrente, se ainda não foi lançada). Passe o mouse para ver vencimento e descrição. O amarelo usa a antecedência de Configurações → Contas a pagar pelo Inter.</p>
+{% endblock %}

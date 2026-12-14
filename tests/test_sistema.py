@@ -4138,3 +4138,47 @@ def test_assistente_por_voz_cria_orcamento_em_rascunho(monkeypatch):
     # técnico não usa
     assert entrar("tec@t.com").get("/assistente", follow_redirects=False).status_code == 403
     assert 'class="assist-flutuante"' in adm.get("/").text
+
+
+def test_planilha_de_pagamentos_cores_por_situacao(monkeypatch):
+    from datetime import timedelta as td
+    from app import config, rotas_planilha_pagamentos as pl
+    from app.models import ContaPagar, DespesaRecorrente
+    monkeypatch.setattr(config, "PAGAR_AVISO_DIAS", 5)
+    hoje = date.today()
+    ano = hoje.year
+    adm = entrar("admin@t.com")
+    with SessionLocal() as db:
+        agua = DespesaRecorrente(descricao="Conta de água do escritório", fornecedor="SAAE Planilha", categoria="Outras",
+                                 valor=8000, dia_vencimento=28, inicio=date(ano, 1, 1))
+        db.add(agua); db.flush()
+        db.add_all([
+            ContaPagar(descricao="Água jan", fornecedor="SAAE Planilha", valor=7900, vencimento=date(ano, 1, 28),
+                       despesa_id=agua.id, competencia=f"{ano}-01", status="pago", pago_em=date(ano, 1, 27), valor_pago=7900),
+            ContaPagar(descricao="Luz atrasada", fornecedor="Enel Planilha", categoria="Outras", valor=25000, vencimento=hoje - td(days=3)),
+            ContaPagar(descricao="Sistema vence logo", fornecedor="SaaS Planilha", categoria="Licença de software", valor=9900, vencimento=hoje + td(days=2)),
+            ContaPagar(descricao="Sistema longe", fornecedor="Outro SaaS Planilha", categoria="Licença de software", valor=5000, vencimento=hoje + td(days=20)),
+        ])
+        db.commit()
+        r = pl.montar(db, ano, hoje)
+        por_nome = {x["nome"]: x for _, xs in r["grupos"] for x in xs}
+        assert por_nome["SAAE Planilha"]["meses"][1]["sit"] == "pago" and por_nome["SAAE Planilha"]["meses"][1]["valor"] == 7900
+        if hoje.month < 12:
+            assert por_nome["SAAE Planilha"]["meses"][12]["sit"] == "previsto"      # ainda não lançada
+        passados = [m for m in range(2, hoje.month)]
+        assert not any(m in por_nome["SAAE Planilha"]["meses"] for m in passados)   # mês passado sem lançamento não vira vermelho
+        assert por_nome["Enel Planilha"]["meses"][(hoje - td(days=3)).month]["sit"] == "vencido" if (hoje - td(days=3)).year == ano else True
+        if (hoje + td(days=2)).year == ano:
+            assert por_nome["SaaS Planilha"]["meses"][(hoje + td(days=2)).month]["sit"] == "vence"
+        if (hoje + td(days=20)).year == ano:
+            assert por_nome["Outro SaaS Planilha"]["meses"][(hoje + td(days=20)).month]["sit"] == "aberto"
+        grupos = [g for g, _ in r["grupos"]]
+        assert grupos[0] == "Recorrentes" and "Avulsas e parceladas" in grupos
+    pg = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}").text
+    assert "Planilha de pagamentos" in pg and "SAAE Planilha" in pg and "pl-cel pl-pago" in pg and "pl-cel pl-vencido" in pg
+    so = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}&abertos=1&categoria=Licen%C3%A7a%20de%20software").text
+    assert "SaaS Planilha" in so and "SAAE Planilha" not in so.split("<tbody>")[1]
+    csvr = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}&csv=1")
+    assert "text/csv" in csvr.headers["content-type"] and "SAAE Planilha" in csvr.text and "Jan;Fev" in csvr.text
+    assert "Planilha de pagamentos" in adm.get("/financeiro").text
+    assert entrar("tec@t.com").get("/financeiro/planilha-pagamentos", follow_redirects=False).status_code == 403

@@ -153,6 +153,7 @@ INTER_DIAS_AGENDA = int(os.environ.get("INTER_DIAS_AGENDA", "30"))      # dias a
 IA_ASSISTENTE = os.environ.get("IA_ASSISTENTE", "0") == "1"              # assistente por voz (Claude)
 IA_CHAVE = os.environ.get("IA_CHAVE", "")                                  # chave da API da Anthropic
 IA_MODELO = os.environ.get("IA_MODELO", "claude-sonnet-5-5")
+PAGAR_AVISO_DIAS = int(os.environ.get("PAGAR_AVISO_DIAS", "5"))       # amarelo: vence em até N dias
 PAGAR_INTER = os.environ.get("PAGAR_INTER", "0") == "1"                   # pagar contas (boleto/Pix) pelo Inter
 PAGAR_INTER_LIMITE = float(os.environ.get("PAGAR_INTER_LIMITE", "5000"))   # R$ máximo por pagamento
 FOLHA_PAGA_MES_SEGUINTE = os.environ.get("FOLHA_PAGA_MES_SEGUINTE", "1") == "1"   # dezembro é pago em janeiro
