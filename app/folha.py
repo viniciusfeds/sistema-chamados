@@ -3,7 +3,7 @@ pagamentos ficam registrados sem descontar. O Pix sai pelo Banco Inter, sempre a
 import logging
 import re
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 
@@ -60,10 +60,87 @@ def competencia_de(d: date) -> str:
     return d.strftime("%Y-%m")
 
 
+def _mes_mais(comp: str, n: int) -> str:
+    a, m = int(comp[:4]), int(comp[5:]) - 1 + n
+    return f"{a + m // 12}-{m % 12 + 1:02d}"
+
+
+def comp_rotulo(comp: str) -> str:
+    return f"{comp[5:]}/{comp[:4]}"
+
+
 def dia_pagamento(fu, comp: str) -> date:
+    """Dia do pagamento do salário da competência (no mês seguinte, se a folha é paga depois do mês trabalhado)."""
     import calendar
-    a, m = int(comp[:4]), int(comp[5:])
+    pg = _mes_mais(comp, 1) if config.FOLHA_PAGA_MES_SEGUINTE else comp
+    a, m = int(pg[:4]), int(pg[5:])
     return date(a, m, min(fu.dia_pagamento or 10, calendar.monthrange(a, m)[1]))
+
+
+def competencia_padrao(db, hoje: date) -> str:
+    """A folha que interessa agora: a do mês passado enquanto ainda houver salário dela a pagar."""
+    atual = competencia_de(hoje)
+    if not config.FOLHA_PAGA_MES_SEGUINTE:
+        return atual
+    ant = _mes_mais(atual, -1)
+    for fu in db.scalars(select(Funcionario).where(Funcionario.ativo, Funcionario.salario > 0)).all():
+        if not na_competencia(fu, ant):
+            continue
+        p = salario_da_competencia(db, fu, ant)
+        if not p or p.status == "falhou":
+            return ant
+    return atual
+
+
+# ------------------------------------------------------------------ horas e banco de horas
+def he_fecha(comp: str) -> bool:
+    """A folha desta competência paga o saldo do banco de horas? (semestral = junho e dezembro)."""
+    try:
+        meses = int(config.FOLHA_HE_MESES or 0)
+    except (TypeError, ValueError):
+        meses = 0
+    return meses > 0 and int(comp[5:]) % meses == 0
+
+
+def proxima_he(comp: str):
+    for n in range(0, 13):
+        c = _mes_mais(comp, n)
+        if he_fecha(c):
+            return c
+    return None
+
+
+def valor_hora(fu) -> float:
+    """Centavos por hora normal."""
+    return (fu.salario or 0) / (config.FOLHA_HE_DIVISOR or 220)
+
+
+def valor_he(fu, minutos: int) -> int:
+    return round(minutos / 60 * valor_hora(fu) * (1 + (config.FOLHA_HE_ADICIONAL or 0) / 100))
+
+
+def _marcador(pid) -> str:
+    return f"[folha:{pid}]"
+
+
+def horas(db, fu, comp: str, hoje: date) -> dict | None:
+    """Jornada do mês e banco de horas, a partir do ponto. None se o funcionário não bate ponto."""
+    from . import ponto
+    from .models import LancamentoBanco, Marcacao
+    if not db.scalar(select(Marcacao.id).where(Marcacao.funcionario_id == fu.id).limit(1)):
+        return None
+    ini, fim = ponto.mes_ini_fim(comp)
+    _, tot = ponto.periodo(db, fu, ini, fim, hoje)
+    anterior = ponto.banco(db, fu, ini - timedelta(days=1), hoje)
+    lanc = ponto.lancamentos(db, fu, ini, fim)
+    pagos = [x for x in lanc if "[folha:" in (x.descricao or "")]
+    ajustes = sum(x.minutos for x in lanc if x not in pagos)
+    he_pago = -sum(x.minutos for x in pagos)
+    final = anterior + tot["saldo"] + ajustes - he_pago
+    return {"previsto": tot["previsto"], "trabalhado": tot["trabalhado"], "extra50": tot["extra50"],
+            "extra100": tot["extra100"], "debito": tot["debito"], "faltas": tot["faltas"], "saldo_mes": tot["saldo"],
+            "ajustes": ajustes, "anterior": anterior, "he_pago": he_pago, "final": final,
+            "fecha": he_fecha(comp), "proxima": proxima_he(comp)}
 
 
 def adiantamentos_abertos(db, fu) -> list:
@@ -81,8 +158,22 @@ def salario_da_competencia(db, fu, comp: str):
 
 
 def calcular(db, fu, comp: str, hoje: date) -> dict:
-    """Linha da folha: salário, adiantamentos a descontar (os mais antigos primeiro, até o valor do salário) e líquido."""
-    bruto = fu.salario or 0
+    """Linha da folha: salário + horas extras do banco (se o período fecha), adiantamentos a descontar (os mais
+    antigos primeiro, até o valor bruto) e líquido."""
+    pago = salario_da_competencia(db, fu, comp)
+    if pago and pago.status == "falhou":
+        pago, falhou = None, pago
+    else:
+        falhou = None
+    hs = horas(db, fu, comp, hoje)
+    if pago:
+        he_min, he_val = pago.he_minutos or 0, pago.he_valor or 0
+    elif hs and hs["fecha"] and hs["final"] > 0 and fu.salario:
+        he_min = hs["final"]
+        he_val = valor_he(fu, he_min)
+    else:
+        he_min = he_val = 0
+    bruto = (fu.salario or 0) + he_val
     descontar, fora, soma = [], [], 0
     for a in adiantamentos_abertos(db, fu):
         if soma + a.valor <= bruto:
@@ -90,26 +181,39 @@ def calcular(db, fu, comp: str, hoje: date) -> dict:
             soma += a.valor
         else:
             fora.append(a)
-    pago = salario_da_competencia(db, fu, comp)
-    if pago and pago.status == "falhou":
-        pago, falhou = None, pago
-    else:
-        falhou = None
     venc = dia_pagamento(fu, comp)
-    return {"fu": fu, "comp": comp, "bruto": bruto, "descontar": descontar, "descontos": soma, "liquido": bruto - soma,
+    return {"fu": fu, "comp": comp, "salario": fu.salario or 0, "he_min": he_min, "he_valor": he_val, "bruto": bruto,
+            "descontar": descontar, "descontos": soma, "liquido": bruto - soma, "horas": hs,
             "fora": fora, "pago": pago, "falhou": falhou, "vencimento": venc,
             "situacao": ("pago" if pago and pago.status == "pago" else "banco" if pago else
-                         "sem_salario" if not bruto else "atrasado" if hoje > venc else "hoje" if hoje == venc else "aberto")}
+                         "sem_salario" if not fu.salario else "atrasado" if hoje > venc else "hoje" if hoje == venc else "aberto")}
+
+
+def na_competencia(fu, comp: str) -> bool:
+    """O funcionário já trabalhava na empresa nesse mês? (admissão, senão a data do cadastro)."""
+    from . import ponto
+    inicio = fu.admissao or (fu.criado_em.date() if fu.criado_em else None)
+    return not inicio or inicio <= ponto.mes_ini_fim(comp)[1]
 
 
 def folha(db, comp: str, hoje: date) -> list:
     fus = db.scalars(select(Funcionario).where(Funcionario.ativo).order_by(Funcionario.nome)).all()
-    return [calcular(db, fu, comp, hoje) for fu in fus]
+    return [calcular(db, fu, comp, hoje) for fu in fus if na_competencia(fu, comp)]
+
+
+def agendados(db, ate: date | None = None) -> list:
+    st = select(PagamentoFuncionario).where(PagamentoFuncionario.status == "agendado")
+    if ate:
+        st = st.where(PagamentoFuncionario.data <= ate)
+    return db.scalars(st.order_by(PagamentoFuncionario.data, PagamentoFuncionario.id)).all()
 
 
 def a_pagar_hoje(db, hoje: date) -> int:
-    """Salários do mês com dia de pagamento chegado e ainda não pagos (contador do menu)."""
-    return sum(1 for ln in folha(db, competencia_de(hoje), hoje) if ln["situacao"] in ("hoje", "atrasado"))
+    """Salários com o dia de pagamento chegado e não pagos + Pix agendados para hoje ou antes (contador do menu)."""
+    atual = competencia_de(hoje)
+    comps = {atual, _mes_mais(atual, -1)}
+    n = sum(1 for c in comps for ln in folha(db, c, hoje) if ln["situacao"] in ("hoje", "atrasado"))
+    return n + len(agendados(db, hoje))
 
 
 def resumo_mes(db, comp: str) -> dict:
@@ -189,16 +293,31 @@ def _fechar(db, p, hoje: date):
     if p.tipo == "salario" and p.status in ("falhou", "cancelado"):
         for a in db.scalars(select(PagamentoFuncionario).where(PagamentoFuncionario.abatido_em_id == p.id)).all():
             a.abatido_em_id = None
+        from .models import LancamentoBanco
+        for lb in db.scalars(select(LancamentoBanco).where(LancamentoBanco.descricao.contains(_marcador(p.id)))).all():
+            db.delete(lb)
     _despesa(db, p, hoje)
 
 
-def lancar(db, fu, tipo: str, valor: int, hoje: date, *, data=None, descricao="", por_pix=False, autor_id=None):
-    """Adiantamento, transporte, refeição ou outro. por_pix: paga agora pelo Inter; senão só registra (já pago)."""
+def lancar(db, fu, tipo: str, valor: int, hoje: date, *, data=None, descricao="", por_pix=False, agendar=False,
+          autor_id=None):
+    """Adiantamento, transporte, refeição ou outro. por_pix: paga agora pelo Inter; agendar: Pix para a data, que só sai
+    quando você aprovar; senão só registra (já pago)."""
     from .models import TIPOS_PAGAMENTO_RH
     if tipo not in TIPOS_PAGAMENTO_RH or tipo == "salario":
         raise ErroFolha("Tipo de pagamento inválido.")
     if valor <= 0:
         raise ErroFolha("Informe o valor.")
+    if agendar:
+        if not data or data < hoje:
+            raise ErroFolha("Informe a data do pagamento agendado (hoje ou depois).")
+        p = PagamentoFuncionario(funcionario_id=fu.id, funcionario=fu, tipo=tipo, data=data, valor=valor,
+                                 descricao=(descricao or "").strip()[:200] or None, desconta=tipo == "adiantamento",
+                                 forma="pix_inter", status="agendado", autor_id=autor_id,
+                                 erro=None if fu.pix_chave else "Cadastre a chave Pix do funcionário antes da data.")
+        db.add(p)
+        db.commit()
+        return p
     if por_pix:
         conferir_pix(db, fu, valor, hoje)
     p = PagamentoFuncionario(funcionario_id=fu.id, funcionario=fu, tipo=tipo, data=hoje if por_pix else (data or hoje),
@@ -210,6 +329,19 @@ def lancar(db, fu, tipo: str, valor: int, hoje: date, *, data=None, descricao=""
         p.pix_chave, p.idempotencia, p.status = fu.pix_chave, str(uuid.uuid4()), "pendente"
         db.commit()                       # o registro existe ANTES de o dinheiro sair
         _enviar_pix(db, p, hoje)
+    _fechar(db, p, hoje)
+    db.commit()
+    return p
+
+
+def aprovar_agendado(db, p, hoje: date):
+    """Você aprovou o Pix agendado: sai agora pelo Inter."""
+    if p.status != "agendado":
+        raise ErroFolha("Este pagamento não está agendado.")
+    conferir_pix(db, p.funcionario, p.valor, hoje)
+    p.data, p.pix_chave, p.idempotencia, p.status, p.erro = hoje, p.funcionario.pix_chave, str(uuid.uuid4()), "pendente", None
+    db.commit()
+    _enviar_pix(db, p, hoje)
     _fechar(db, p, hoje)
     db.commit()
     return p
@@ -227,10 +359,17 @@ def pagar_salario(db, fu, comp: str, hoje: date, *, por_pix=False, data=None, au
         conferir_pix(db, fu, ln["liquido"], hoje)
     p = PagamentoFuncionario(funcionario_id=fu.id, funcionario=fu, tipo="salario", competencia=comp,
                              data=hoje if por_pix else (data or hoje), valor=ln["liquido"], bruto=ln["bruto"],
+                             he_minutos=ln["he_min"] or None, he_valor=ln["he_valor"] or None,
                              forma="pix_inter" if por_pix else "manual", status="pago", autor_id=autor_id,
                              descricao=f"Salário {comp[5:]}/{comp[:4]}")
     db.add(p)
     db.flush()
+    if ln["he_min"]:                                  # as horas pagas saem do banco de horas
+        from . import ponto
+        from .models import LancamentoBanco
+        db.add(LancamentoBanco(funcionario_id=fu.id, data=ponto.mes_ini_fim(comp)[1], minutos=-ln["he_min"],
+                               descricao=f"Horas extras pagas na folha de {comp_rotulo(comp)} {_marcador(p.id)}",
+                               autor_id=autor_id))
     for a in ln["descontar"]:
         a.abatido_em_id = p.id
     if por_pix:

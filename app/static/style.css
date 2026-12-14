@@ -521,3 +521,11 @@ body.com-menu main{max-width:1600px}
 .reajuste-linha .rl-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .reajuste-linha input[name=percentual]{width:84px;flex:0 0 84px}
 .reajuste-linha .prev{font-weight:700;color:#2E7D4F}
+
+/* agenda de pagamentos (v1.42) */
+.ev-saida{background:#C2410C}.ev-vencido{background:#B3261E}.ev-folha{background:#1F5FA8}
+.ev-previsto{background:#fff;color:#C2410C;border:1px dashed #C2410C}.ev-pago{background:#D5D8DD;color:#4A5260}
+.ev-entrada{background:#2E7D4F}.ev-recebido{background:#CDE6D6;color:#1E5C38}
+.cal-soma{font-size:.68rem;font-weight:700;text-align:right;line-height:1.2}
+.calendario.cal-fixo{grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendario.cal-fixo .cal-dia{min-width:0}

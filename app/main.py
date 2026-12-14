@@ -1890,3 +1890,4 @@ from . import rotas_contratos_gestao  # noqa: E402,F401
 from . import rotas_estoque  # noqa: E402,F401
 from . import rotas_folha  # noqa: E402,F401
 from . import rotas_despesas  # noqa: E402,F401
+from . import rotas_agenda_pagamentos  # noqa: E402,F401

@@ -1521,6 +1521,7 @@ class MovimentoEstoque(Base):
 TIPOS_PAGAMENTO_RH = {"salario": "Salário", "adiantamento": "Adiantamento (vale)", "transporte": "Vale-transporte",
                       "refeicao": "Refeição", "outro": "Outro pagamento"}
 STATUS_PAGAMENTO_RH = {"pago": ("Pago", "#2E7D4F"), "pendente": ("Aguardando o banco", "#B07A00"),
+                       "agendado": ("Agendado", "#1F5FA8"),
                        "falhou": ("Não saiu", "#B3261E"), "cancelado": ("Cancelado", "#8A94A3")}
 
 
@@ -1535,6 +1536,8 @@ class PagamentoFuncionario(Base):
     data: Mapped[date] = mapped_column(Date, index=True)
     valor: Mapped[int] = mapped_column(Integer)                                # centavos pagos
     bruto: Mapped[int | None] = mapped_column(Integer, nullable=True)          # salário antes dos descontos
+    he_minutos: Mapped[int | None] = mapped_column(Integer, nullable=True)     # horas extras pagas (banco de horas)
+    he_valor: Mapped[int | None] = mapped_column(Integer, nullable=True)
     descricao: Mapped[str | None] = mapped_column(String(200), nullable=True)
     desconta: Mapped[bool] = mapped_column(Boolean, default=False)             # entra como desconto no próximo salário
     abatido_em_id: Mapped[int | None] = mapped_column(ForeignKey("rh_pagamentos.id", ondelete="SET NULL"), nullable=True)

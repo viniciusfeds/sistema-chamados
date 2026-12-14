@@ -152,6 +152,10 @@ INTER_CONTA = os.environ.get("INTER_CONTA", "")                         # x-cont
 INTER_DIAS_AGENDA = int(os.environ.get("INTER_DIAS_AGENDA", "30"))      # dias após o vencimento até expirar
 PAGAR_INTER = os.environ.get("PAGAR_INTER", "0") == "1"                   # pagar contas (boleto/Pix) pelo Inter
 PAGAR_INTER_LIMITE = float(os.environ.get("PAGAR_INTER_LIMITE", "5000"))   # R$ máximo por pagamento
+FOLHA_PAGA_MES_SEGUINTE = os.environ.get("FOLHA_PAGA_MES_SEGUINTE", "1") == "1"   # dezembro é pago em janeiro
+FOLHA_HE_MESES = os.environ.get("FOLHA_HE_MESES", "6")      # paga o banco de horas a cada N meses (0 = não paga)
+FOLHA_HE_ADICIONAL = float(os.environ.get("FOLHA_HE_ADICIONAL", "50"))   # % sobre a hora normal
+FOLHA_HE_DIVISOR = float(os.environ.get("FOLHA_HE_DIVISOR", "220"))      # horas/mês para achar o valor da hora
 FOLHA_PIX_INTER = os.environ.get("FOLHA_PIX_INTER", "0") == "1"           # pagar funcionários por Pix pelo Inter
 FOLHA_PIX_LIMITE = float(os.environ.get("FOLHA_PIX_LIMITE", "3000"))      # R$ máximo por Pix da folha
 FOLHA_PIX_LIMITE_DIA = float(os.environ.get("FOLHA_PIX_LIMITE_DIA", "10000"))  # R$ máximo por dia

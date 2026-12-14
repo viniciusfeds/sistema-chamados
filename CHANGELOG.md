@@ -1,5 +1,20 @@
 # Histórico de versões
 
+## 1.42.0 — 2026-12-14
+- **Folha por competência**: a folha é do mês trabalhado e é paga no mês seguinte (ex.: o ponto de dezembro fecha a
+  folha de dezembro, paga no dia 10 de janeiro). A tela abre direto na folha que está para pagar. Liga/desliga em
+  Configurações → Folha de pagamento. Quem ainda não trabalhava na empresa no mês não aparece na folha
+- **Banco de horas na folha**: cada funcionário mostra horas trabalhadas × previstas e o saldo do banco. As horas
+  extras ficam no banco e o saldo positivo é pago na folha do fim do período — configurável: todo mês, a cada 2, 3,
+  6 (junho e dezembro) ou 12 meses, ou não pagar. Valor da hora = salário ÷ divisor (220), com adicional (50%).
+  As horas pagas saem do banco; se o pagamento for cancelado, voltam
+- **Holerite**: demonstrativo com proventos (salário e horas extras), descontos (adiantamentos), líquido, jornada do
+  mês e banco de horas. *Prévia do holerite* antes de pagar e *Holerite* depois de pago
+- **Adiantamento agendado**: lance o vale com a data e clique em *Agendar Pix para a data*. No dia o Nexus avisa
+  (contador no menu) e o Pix só sai quando você clicar em *Aprovar e pagar*
+- **Agenda de pagamentos** (Financeiro → Agenda de pagamentos): calendário do mês com contas a pagar, despesas
+  recorrentes previstas, salários, Pix agendados e contas a receber, total de cada dia e saldo previsto do mês
+
 ## 1.41.1 — 2026-12-11
 - Despesas do chamado: **comprovante** (foto ou PDF) em cada despesa — no lançamento (no celular dá para tirar a foto na hora)
   ou anexado depois. O relatório Financeiro → Despesas de chamados mostra o comprovante e avisa quais estão sem

@@ -3,8 +3,9 @@
 {% block titulo %}Folha de pagamento{% endblock %}
 {% block conteudo %}
 {{ abas_rh('folha') }}
-<div class="cab"><div><h1>Folha de pagamento <span class="muted" style="font-weight:400">· {{ comp[5:] }}/{{ comp[:4] }}</span></h1>
-  <div class="muted">Salário do mês menos os adiantamentos em aberto. Transporte e refeição ficam registrados e não descontam.</div></div>
+<div class="cab"><div><h1>Folha de pagamento <span class="muted" style="font-weight:400">· competência {{ comp[5:] }}/{{ comp[:4] }}</span></h1>
+  <div class="muted">Trabalho de {{ comp[5:] }}/{{ comp[:4] }}{% if config.FOLHA_PAGA_MES_SEGUINTE %}, pago no mês seguinte{% endif %}. Salário{{ ' + horas extras do banco' if he_fecha }} menos os adiantamentos em aberto.
+    {% if he_fecha %}<b>Esta folha paga o saldo do banco de horas.</b>{% elif proxima_he %}Banco de horas pago na folha de {{ comp_rotulo(proxima_he) }}.{% endif %}</div></div>
   <div class="acoes-orc"><a class="btn sec" href="/rh/folha?mes={{ ant }}">← mês anterior</a>{% if not atual %}<a class="btn sec" href="/rh/folha?mes={{ prox }}">próximo →</a><a class="btn sec" href="/rh/folha">mês atual</a>{% endif %}</div></div>
 {% if not pix_ok %}<div class="card aviso-card">O <b>Pix pelo Inter está desligado</b>: por enquanto a folha só registra o que você pagou por fora. Para o Nexus pagar, libere a permissão “Pagamento Pix” na integração do Inter e ligue em <a href="/admin/configuracoes#folha">Configurações → Folha de pagamento</a>.</div>{% endif %}
 <div class="cards">
@@ -16,10 +17,14 @@
 
 <div class="card" style="padding:0;overflow-x:auto">
 <table class="resp">
-  <thead><tr><th>Funcionário</th><th class="valor">Salário</th><th>Adiantamentos a descontar</th><th class="valor">A pagar</th><th>Situação</th><th></th></tr></thead>
+  <thead><tr><th>Funcionário</th><th class="valor">Salário</th><th>Horas / banco</th><th>Adiantamentos a descontar</th><th class="valor">A pagar</th><th>Situação</th><th></th></tr></thead>
   <tbody>{% for ln in linhas %}{% set fu = ln.fu %}<tr>
     <td data-l="Funcionário"><b>{{ fu.nome }}</b><div class="muted">{% if fu.pix_chave %}Pix: {{ TIPOS_PIX[fu.pix_tipo] }} {{ fu.pix_chave }}{% else %}<a href="/rh/funcionarios?editar={{ fu.id }}">cadastrar chave Pix</a>{% endif %}</div></td>
     <td data-l="Salário" class="valor">{% if ln.bruto %}{{ ln.bruto|rs }}{% else %}<a href="/rh/funcionarios?editar={{ fu.id }}">informar</a>{% endif %}</td>
+    <td data-l="Horas / banco">{% set hs = ln.horas %}{% if hs %}<span title="Trabalhadas / previstas no mês">{{ fmt_min(hs.trabalhado) }} de {{ fmt_min(hs.previsto) }}</span>
+      <div class="muted">banco: <b style="color:{{ '#2E7D4F' if hs.final > 0 else ('#B3261E' if hs.final < 0 else 'inherit') }}">{{ fmt_min(hs.final, True) }}</b>{% if hs.faltas %} · {{ hs.faltas }} falta(s){% endif %}</div>
+      {% if ln.he_min %}<div style="color:#2E7D4F;font-size:.85rem">+ {{ fmt_min(ln.he_min) }} h extras = {{ ln.he_valor|rs }}</div>{% endif %}
+      {% else %}<span class="muted">sem ponto</span>{% endif %}</td>
     <td data-l="Adiantamentos">{% if ln.pago %}{% if ln.pago.descontos %}− {{ ln.pago.descontos|rs }} <span class="muted">(já descontados)</span>{% else %}—{% endif %}
       {% elif ln.descontar %}<b>− {{ ln.descontos|rs }}</b><div class="muted">{% for a in ln.descontar %}{{ a.valor|rs }} em {{ a.data|data }}{{ ', ' if not loop.last }}{% endfor %}</div>{% else %}—{% endif %}
       {% if ln.fora and not ln.pago %}<div class="muted" style="color:#B3261E">{{ ln.fora|length }} vale(s) não cabem neste salário e ficam para o próximo</div>{% endif %}</td>
@@ -31,16 +36,34 @@
       {% elif ln.situacao == 'hoje' %}<span class="selo" style="background:#B07A00">Pagar hoje</span>
       {% else %}<span class="muted">dia {{ ln.vencimento|data }}</span>{% endif %}
       {% if ln.falhou %}<div class="muted" style="color:#B3261E">Última tentativa não saiu</div>{% endif %}</td>
-    <td class="acoes">{% if ln.pago %}<a class="btn peq sec" href="/rh/folha/{{ ln.pago.id }}/recibo.pdf" target="_blank">Recibo</a>
+    <td class="acoes"><div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;min-width:170px">{% if ln.pago %}<a class="btn peq sec" href="/rh/folha/{{ ln.pago.id }}/recibo.pdf" target="_blank">Holerite</a>
       {% elif ln.bruto and ln.liquido > 0 %}
-      <form method="post" action="/rh/folha/salario" class="acoes-orc">
+      <a class="btn peq sec" href="/rh/folha/previa.pdf?funcionario={{ fu.id }}&mes={{ comp }}" target="_blank" title="Holerite antes de pagar, para conferir e mostrar ao funcionário">Prévia do holerite</a>
+      <form method="post" action="/rh/folha/salario" style="display:flex;flex-direction:column;gap:4px">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="funcionario_id" value="{{ fu.id }}"><input type="hidden" name="mes" value="{{ comp }}"><input type="hidden" name="confere" value="{{ ln.liquido }}">
         {% if pix_ok and fu.pix_chave %}<button class="btn peq" name="como" value="pix" onclick="return confirm('Enviar AGORA um Pix de {{ ln.liquido|brl }} para {{ fu.nome }}\nChave: {{ TIPOS_PIX[fu.pix_tipo] }} {{ fu.pix_chave }}\n\nPix não tem volta. Confirma?')">Pagar {{ ln.liquido|rs }} por Pix</button>{% endif %}
         <button class="btn peq sec" name="como" value="manual" onclick="return confirm('Registrar que você já pagou {{ ln.liquido|brl }} para {{ fu.nome }} por fora? Nenhum Pix será enviado.')">Já paguei por fora</button>
-      </form>{% endif %}</td>
-  </tr>{% else %}<tr><td colspan="6" class="muted" style="padding:16px">Nenhum funcionário ativo. Cadastre em RH → Funcionários.</td></tr>{% endfor %}</tbody>
+      </form>{% endif %}</div></td>
+  </tr>{% else %}<tr><td colspan="7" class="muted" style="padding:16px">Nenhum funcionário ativo. Cadastre em RH → Funcionários.</td></tr>{% endfor %}</tbody>
 </table>
 </div>
+
+{% if agendados %}
+<div class="card" id="agendados" style="border-left:4px solid #1F5FA8">
+  <h2 style="margin-top:0">Pix agendados <span class="muted" style="font-weight:400;font-size:.85rem">· saem só com a sua aprovação</span></h2>
+  <table class="resp"><thead><tr><th>Data</th><th>Funcionário</th><th>Tipo</th><th class="valor">Valor</th><th></th></tr></thead>
+  <tbody>{% for p in agendados %}<tr>
+    <td data-l="Data"><b>{{ p.data|data }}</b>{% if p.data < hoje %} <span class="selo" style="background:#B3261E">atrasado</span>{% elif p.data == hoje %} <span class="selo" style="background:#B07A00">hoje</span>{% endif %}</td>
+    <td data-l="Funcionário">{{ p.funcionario.nome }}{% if not p.funcionario.pix_chave %}<div class="muted" style="color:#B3261E">sem chave Pix</div>{% endif %}</td>
+    <td data-l="Tipo">{{ TIPOS_PAGAMENTO_RH[p.tipo] }}{% if p.descricao %}<div class="muted">{{ p.descricao }}</div>{% endif %}</td>
+    <td data-l="Valor" class="valor"><b>{{ p.valor|rs }}</b></td>
+    <td class="acoes">
+      {% if pix_ok %}<form method="post" action="/rh/folha/{{ p.id }}/aprovar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn peq" onclick="return confirm('Aprovar e enviar AGORA o Pix de {{ p.valor|brl }} para {{ p.funcionario.nome }}?\n\nPix não tem volta. Confirma?')">✔ Aprovar e pagar</button></form>{% endif %}
+      <form method="post" action="/rh/folha/{{ p.id }}/cancelar" onsubmit="return confirm('Cancelar este agendamento?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn peq sec">Cancelar</button></form>
+    </td>
+  </tr>{% endfor %}</tbody></table>
+</div>
+{% endif %}
 
 {% if funcionarios %}
 <div class="card" id="lancar">
@@ -50,10 +73,11 @@
     <div class="campo"><label>Funcionário</label><select name="funcionario_id" required>{% if funcionarios|length > 1 %}<option value="">—</option>{% endif %}{% for f in funcionarios %}<option value="{{ f.id }}">{{ f.nome }}</option>{% endfor %}</select></div>
     <div class="campo"><label>Tipo</label><select name="tipo">{% for k, r in TIPOS_PAGAMENTO_RH.items() if k != 'salario' %}<option value="{{ k }}">{{ r }}{{ ' — desconta do salário' if k == 'adiantamento' }}</option>{% endfor %}</select></div>
     <div class="campo"><label>Valor (R$)</label><input name="valor" inputmode="decimal" required placeholder="Ex.: 300,00"></div>
-    <div class="campo"><label>Data <span class="muted">(se já pagou)</span></label><input type="date" name="data" value="{{ hoje.isoformat() }}"></div>
+    <div class="campo"><label>Data <span class="muted">(já pago: quando pagou · agendar: quando pagar)</span></label><input type="date" name="data" value="{{ hoje.isoformat() }}" oninput="this.form.data_agendada.value = this.value"><input type="hidden" name="data_agendada" value="{{ hoje.isoformat() }}"></div>
     <div class="campo"><label>Observação</label><input name="descricao" maxlength="200" placeholder="Opcional"></div>
     <div class="acoes-orc">
       <button class="btn sec" name="como" value="manual">Só registrar (já paguei)</button>
+      <button class="btn sec" name="como" value="agendar" title="Fica agendado para a data; no dia o Nexus avisa e o Pix só sai quando você aprovar">📅 Agendar Pix para a data</button>
       {% if pix_ok %}<button class="btn" name="como" value="pix" onclick="var f=this.form, o=f.funcionario_id.options[f.funcionario_id.selectedIndex]; return confirm('Enviar AGORA um Pix de R$ ' + f.valor.value + ' para ' + o.text + '?\n\nPix não tem volta. Confirma?')">Pagar agora por Pix</button>{% endif %}
     </div>
   </form>

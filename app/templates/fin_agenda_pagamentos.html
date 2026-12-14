@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import abas_financeiro with context %}
+{% block titulo %}Agenda de pagamentos{% endblock %}
+{% block conteudo %}
+{{ abas_financeiro('agenda') }}
+<div class="cab"><div><h1>Agenda de pagamentos</h1>
+  <div class="muted">O que sai e o que entra em cada dia: contas a pagar, despesas recorrentes previstas, salários, Pix agendados e contas a receber</div></div></div>
+<div class="cards">
+  <a style="--c:#B3261E" href="?mes={{ mes }}&ver=saidas"><b>{{ tot.pagar|rs }}</b><span>A pagar no mês</span></a>
+  <a style="--c:#8A94A3" href="?mes={{ mes }}&ver=saidas"><b>{{ tot.pago|rs }}</b><span>Já pago</span></a>
+  <a style="--c:#2E7D4F" href="?mes={{ mes }}&ver=entradas"><b>{{ tot.receber|rs }}</b><span>A receber · {{ tot.recebido|rs }} recebido</span></a>
+  <a style="--c:{{ '#2E7D4F' if tot.saldo >= 0 else '#B3261E' }}"><b>{{ tot.saldo|rs }}</b><span>Saldo previsto do mês</span></a>
+</div>
+<div class="card"><form method="get" class="acoes-orc" style="align-items:center">
+  <input type="hidden" name="mes" value="{{ mes }}">
+  <select name="ver" onchange="this.form.submit()" style="max-width:220px">
+    <option value="todos" {{ 'selected' if ver == 'todos' }}>Saídas e entradas</option>
+    <option value="saidas" {{ 'selected' if ver == 'saidas' }}>Só saídas (pagamentos)</option>
+    <option value="entradas" {{ 'selected' if ver == 'entradas' }}>Só entradas (recebimentos)</option></select>
+  <span class="leg-agenda"><i class="ev-saida"></i>a pagar <i class="ev-vencido"></i>vencido <i class="ev-folha"></i>folha <i class="ev-previsto"></i>recorrente prevista <i class="ev-pago"></i>pago <i class="ev-entrada"></i>a receber <i class="ev-recebido"></i>recebido</span>
+</form></div>
+<div class="cab" style="align-items:center">
+  <a class="btn sec" href="?mes={{ ant }}&ver={{ ver }}">‹</a>
+  <h2 style="margin:0">{{ titulo_mes[:1]|upper }}{{ titulo_mes[1:] }}</h2>
+  <div class="acoes-orc"><a class="btn sec" href="?mes={{ hoje.strftime('%Y-%m') }}&ver={{ ver }}">Hoje</a><a class="btn sec" href="?mes={{ prox }}&ver={{ ver }}">›</a></div>
+</div>
+<div class="calendario cal-fixo card">
+  {% for d in ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] %}<div class="cal-dia-sem">{{ d }}</div>{% endfor %}
+  {% for semana in semanas %}{% for d in semana %}
+  <div class="cal-dia {{ 'fora' if d.month != ini.month }} {{ 'hoje' if d == hoje }}">
+    <div class="cal-num" style="display:flex;justify-content:space-between;gap:4px"><span>{{ d.day }}</span>{% if d.month == ini.month and d in dia_tot %}<span class="cal-soma">{% if dia_tot[d].sai %}<b style="color:#B3261E">−{{ dia_tot[d].sai|rs }}</b>{% endif %}{% if dia_tot[d].entra %} <b style="color:#2E7D4F">+{{ dia_tot[d].entra|rs }}</b>{% endif %}</span>{% endif %}</div>
+    {% if d.month == ini.month %}{% for e in por_dia.get(d, [])[:5] %}
+    <a class="ev ev-{{ e.tipo }}" href="{{ e.link }}" title="{{ e.origem }} · {{ e.detalhe }}">{{ e.titulo }} · {{ e.valor|rs }}</a>
+    {% endfor %}{% if por_dia.get(d, [])|length > 5 %}<span class="muted" style="font-size:.75rem">+ {{ por_dia[d]|length - 5 }} na lista abaixo</span>{% endif %}{% endif %}
+  </div>
+  {% endfor %}{% endfor %}
+</div>
+<div class="card">
+  <h2>Lista do mês</h2>
+  {% for d, es in dias_lista %}
+  <div style="margin-top:10px;display:flex;justify-content:space-between;gap:8px;border-bottom:2px solid var(--linha);padding-bottom:3px">
+    <b>{{ d|data }}{% if d == hoje %} · hoje{% endif %}</b>
+    <span>{% if dia_tot[d].sai %}<b style="color:#B3261E">−{{ dia_tot[d].sai|rs }}</b>{% endif %}{% if dia_tot[d].entra %} <b style="color:#2E7D4F">+{{ dia_tot[d].entra|rs }}</b>{% endif %}</span></div>
+  {% for e in es %}
+  <a class="linha-lista" href="{{ e.link }}"><span><i class="pin ev-{{ e.tipo }}" style="margin:0 6px 0 0;vertical-align:-1px"></i><b>{{ e.titulo }}</b>
+    <br><span class="muted">{{ e.origem }} · {{ e.detalhe }}{% if e.situacao == 'pago' %} · {{ 'recebido' if e.lado == 'entrada' else 'pago' }}{% endif %}</span></span>
+    <b style="white-space:nowrap;color:{{ '#2E7D4F' if e.lado == 'entrada' else ('#8A94A3' if e.situacao == 'pago' else '#B3261E') }}">{{ '+' if e.lado == 'entrada' else '−' }}{{ e.valor|rs }}</b></a>
+  {% endfor %}
+  {% else %}<p class="muted">Nada previsto neste mês.</p>{% endfor %}
+</div>
+{% endblock %}

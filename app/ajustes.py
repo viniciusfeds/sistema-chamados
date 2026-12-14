@@ -235,6 +235,16 @@ SECOES = [
     ("folha", "Folha de pagamento",
      "Pagamento dos funcionários (RH → Folha). O Pix pelo Inter exige que a integração do Inter tenha a permissão "
      "“Pagamento Pix” (escopos pagamento-pix.write e pagamento-pix.read). Todo Pix só sai depois do seu clique.", [
+        Campo("FOLHA_PAGA_MES_SEGUINTE", "O salário do mês é pago no mês seguinte", "bool",
+              "Ligado: o ponto de dezembro fecha a folha de dezembro, paga no dia do pagamento de janeiro."),
+        Campo("FOLHA_HE_MESES", "Pagar o banco de horas a cada", "escolha",
+              "As horas extras ficam no banco de horas e o saldo positivo é pago na folha do fim do período. "
+              "Semestral = folhas de junho e dezembro.",
+              opcoes={"0": "Não pagar (só compensar)", "1": "Todo mês", "2": "A cada 2 meses",
+                      "3": "Trimestral (mar, jun, set, dez)", "6": "Semestral (jun e dez)", "12": "Anual (dez)"}),
+        Campo("FOLHA_HE_ADICIONAL", "Adicional da hora extra (%)", "num", minimo=0, maximo=200),
+        Campo("FOLHA_HE_DIVISOR", "Divisor de horas do mês", "num",
+              "Valor da hora = salário ÷ divisor (220 para 44 h/semana; 200 para 40 h).", minimo=100, maximo=300),
         Campo("FOLHA_PIX_INTER", "Pagar por Pix pelo Banco Inter", "bool",
               "Desligado, a folha só registra os pagamentos que você fez por fora."),
         Campo("FOLHA_PIX_LIMITE", "Valor máximo de cada Pix (R$)", "num", minimo=1, maximo=100000),

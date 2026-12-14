@@ -3770,7 +3770,7 @@ def test_folha_de_pagamento_adiantamentos_e_pix_inter(monkeypatch):
             cp = db.get(ContaPagar, p.conta_pagar_id)
             assert cp.status == "pago" and cp.valor == 150000 and cp.categoria == "Folha de pagamento"
             assert folha.resumo_mes(db, comp)["total"] == 150000 + 50000 + 3000 + 10000
-        pg = adm.get("/rh/folha").text
+        pg = adm.get(f"/rh/folha?mes={comp}").text
         assert "Pago em" in pg and "já descontado" in pg
         assert adm.get(f"/rh/folha/{pid}/recibo.pdf").content.startswith(b"%PDF")
         # adiantamento por Pix que fica esperando aprovação no app do Inter; depois a consulta confirma
@@ -3926,3 +3926,134 @@ def test_despesas_por_chamado_e_contas_pagas_pelo_inter(monkeypatch):
             assert db.get(ContaPagar, i3).status == "aberto"
     finally:
         srv.shutdown()
+
+
+def test_folha_competencia_banco_de_horas_holerite_e_agendado(monkeypatch):
+    from datetime import datetime as dt, time as tm, timedelta as td
+    from app import config, folha, ponto
+    from app.models import Funcionario, LancamentoBanco, Marcacao, PagamentoFuncionario
+    monkeypatch.setattr(config, "FOLHA_PAGA_MES_SEGUINTE", True)
+    monkeypatch.setattr(config, "FOLHA_HE_MESES", "6")
+    monkeypatch.setattr(config, "FOLHA_HE_ADICIONAL", 50.0)
+    monkeypatch.setattr(config, "FOLHA_HE_DIVISOR", 220.0)
+    monkeypatch.setattr(config, "FOLHA_PIX_INTER", False)
+    hoje = date.today()
+    adm = entrar("admin@t.com")
+    # competência de junho (fecha o banco semestral) e de maio (não fecha), de um ano que já passou
+    ano = hoje.year - 1
+    with SessionLocal() as db:
+        fu = Funcionario(nome="Ana Banco de Horas", salario=220000, dia_pagamento=10, jornada=[480] * 5 + [0, 0], admissao=date(ano, 1, 1),
+                         banco_inicio=date(ano, 5, 1), tolerancia_min=0)
+        db.add(fu); db.flush(); fid = fu.id
+        # maio normal; em junho, um dia útil com 10h trabalhadas (2h extras)
+        extra = next(date(ano, 6, k) for k in range(15, 22) if date(ano, 6, k).weekday() < 5)
+        for mes in (5, 6):
+            d = date(ano, mes, 1)
+            while d.month == mes:
+                if d.weekday() < 5 and d not in ponto.mapa_feriados(db, d, d):
+                    for h in (tm(8), tm(12), tm(13), tm(19) if d == extra else tm(17)):
+                        ponto.registrar(db, fu, dt.combine(d, h), origem="admin")
+                d += td(days=1)
+        db.commit()
+        fu = db.get(Funcionario, fid)
+        assert folha.dia_pagamento(fu, f"{ano}-12") == date(ano + 1, 1, 10)          # dezembro é pago em janeiro
+        assert folha.he_fecha(f"{ano}-06") and folha.he_fecha(f"{ano}-12") and not folha.he_fecha(f"{ano}-05")
+        assert folha.proxima_he(f"{ano}-07") == f"{ano}-12"
+        maio = folha.calcular(db, fu, f"{ano}-05", hoje)
+        assert maio["horas"]["saldo_mes"] == 0 and maio["he_min"] == 0 and maio["bruto"] == 220000
+        jun = folha.calcular(db, fu, f"{ano}-06", hoje)
+        assert jun["horas"]["saldo_mes"] == 120 and jun["he_min"] == 120
+        assert jun["he_valor"] == round(2 * (220000 / 220) * 1.5) == 3000 and jun["bruto"] == 223000
+        assert jun["vencimento"] == date(ano, 7, 10) and jun["situacao"] == "atrasado"
+        assert [ln["fu"].nome for ln in folha.folha(db, f"{ano}-06", hoje)] == ["Ana Banco de Horas"]   # quem não trabalhava fica fora
+    # vale de R$ 500 e pagamento da folha de junho por fora: as 2h saem do banco
+    pg = adm.get(f"/rh/folha?mes={ano}-06").text
+    assert "Esta folha paga o saldo do banco de horas" in pg and "2:00 h extras" in pg.replace("+ 2:00", "2:00")
+    assert "Prévia do holerite" in pg
+    prev = adm.get(f"/rh/folha/previa.pdf?funcionario={fid}&mes={ano}-06")
+    assert prev.content.startswith(b"%PDF")
+    adm.post("/rh/folha/lancar", data={"csrf": _csrf(pg), "funcionario_id": fid, "tipo": "adiantamento", "valor": "500,00",
+                                       "como": "manual", "data": f"{ano}-06-20"})
+    r = adm.post("/rh/folha/salario", data={"csrf": _csrf(pg), "funcionario_id": fid, "mes": f"{ano}-06", "como": "manual",
+                                            "confere": "173000"})
+    assert "registrado" in r.text, re.findall(r'class="flash[^"]*">([^<]*)', r.text)
+    with SessionLocal() as db:
+        p = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.funcionario_id == fid, PagamentoFuncionario.tipo == "salario"))
+        assert p.valor == 173000 and p.bruto == 223000 and p.he_minutos == 120 and p.he_valor == 3000
+        lb = db.scalar(select(LancamentoBanco).where(LancamentoBanco.funcionario_id == fid))
+        assert lb.minutos == -120 and f"[folha:{p.id}]" in lb.descricao
+        assert ponto.banco(db, db.get(Funcionario, fid), date(ano, 6, 30), hoje) == 0
+        jun = folha.calcular(db, db.get(Funcionario, fid), f"{ano}-06", hoje)
+        assert jun["he_min"] == 120 and jun["situacao"] == "pago"                  # depois de pago, fica o que foi pago
+        pid = p.id
+    hol = adm.get(f"/rh/folha/{pid}/recibo.pdf")
+    assert hol.content.startswith(b"%PDF") and "holerite" in hol.headers["content-disposition"]
+    if os.environ.get("HOLERITE_OUT"):
+        open(os.environ["HOLERITE_OUT"], "wb").write(hol.content)
+        open(os.environ["HOLERITE_OUT"] + ".html", "w", encoding="utf-8").write(adm.get(f"/rh/folha?mes={ano}-06").text)
+    # cancelar o salário (manual) devolve as horas ao banco e solta o vale
+    with SessionLocal() as db:
+        p = db.get(PagamentoFuncionario, pid)
+        p.forma = "manual"
+        db.commit()
+    r = adm.post(f"/rh/folha/{pid}/cancelar", data={"csrf": _csrf(pg)})
+    assert "Lançamento cancelado" in r.text
+    with SessionLocal() as db:
+        assert db.scalar(select(LancamentoBanco).where(LancamentoBanco.funcionario_id == fid)) is None
+    # adiantamento agendado: não conta como vale até ser aprovado e pago
+    pg = adm.get("/rh/folha").text
+    assert "Agendar Pix para a data" in pg
+    assert "hoje ou depois" in adm.post("/rh/folha/lancar", data={"csrf": _csrf(pg), "funcionario_id": fid, "tipo": "adiantamento",
+                                                               "valor": "300,00", "como": "agendar", "data_agendada": "2000-01-01"}).text
+    r = adm.post("/rh/folha/lancar", data={"csrf": _csrf(pg), "funcionario_id": fid, "tipo": "adiantamento", "valor": "300,00",
+                                           "como": "agendar", "data_agendada": hoje.isoformat()})
+    assert "agendado para" in r.text and "Cadastre a chave Pix" in r.text and "Pix agendados" in r.text
+    with SessionLocal() as db:
+        ag = db.scalar(select(PagamentoFuncionario).where(PagamentoFuncionario.status == "agendado"))
+        agid = ag.id
+        assert ag not in folha.adiantamentos_abertos(db, ag.funcionario) and folha.a_pagar_hoje(db, hoje) >= 1
+    assert "desligado" in adm.post(f"/rh/folha/{agid}/aprovar", data={"csrf": _csrf(pg)}).text
+    r = adm.post(f"/rh/folha/{agid}/cancelar", data={"csrf": _csrf(pg)})
+    assert "Lançamento cancelado" in r.text
+    with SessionLocal() as db:
+        assert db.get(PagamentoFuncionario, agid).status == "cancelado"
+
+
+def test_agenda_de_pagamentos():
+    from app import config
+    from app.financeiro import somar_meses
+    from app.models import ClienteFiscal, ContaPagar, DespesaRecorrente, Funcionario, PagamentoFuncionario, Titulo
+    hoje = date.today()
+    ini = date(hoje.year, hoje.month, 1)
+    mes = f"{ini:%Y-%m}"
+    adm = entrar("admin@t.com")
+    with SessionLocal() as db:
+        cf = ClienteFiscal(documento="07526557000100", razao_social="Condomínio Agenda")
+        db.add(cf); db.flush()
+        db.add_all([ContaPagar(descricao="Aluguel do galpão", fornecedor="Imobiliária Agenda", valor=150000, vencimento=ini.replace(day=5)),
+                    ContaPagar(descricao="Energia", fornecedor="Enel Agenda", valor=30000, vencimento=ini.replace(day=8), status="pago",
+                               pago_em=ini.replace(day=8), valor_pago=30000),
+                    DespesaRecorrente(descricao="Software de gestão", fornecedor="SaaS Agenda", valor=9900, dia_vencimento=20,
+                                      inicio=ini),
+                    Titulo(cliente_fiscal_id=cf.id, descricao="Mensalidade agenda", valor=500000, vencimento=ini.replace(day=10)),
+                    Funcionario(nome="Bruno Agenda", salario=180000, dia_pagamento=10, admissao=somar_meses(ini, -3))])
+        db.commit()
+        bid = db.scalar(select(Funcionario.id).where(Funcionario.nome == "Bruno Agenda"))
+        db.add(PagamentoFuncionario(funcionario_id=bid, tipo="adiantamento", data=ini.replace(day=25), valor=40000,
+                                    desconta=True, forma="pix_inter", status="agendado"))
+        db.commit()
+    pg = adm.get(f"/financeiro/agenda-pagamentos?mes={mes}").text
+    for txt in ("Imobiliária Agenda", "Enel Agenda", "SaaS Agenda", "Condomínio Agenda", "Salário — Bruno Agenda",
+                "Adiantamento (vale) — Bruno Agenda", "recorrente, ainda não lançada", "Pix agendado"):
+        assert txt in pg, txt
+    assert 'class="ev ev-previsto"' in pg and 'class="ev ev-entrada"' in pg and 'class="ev ev-pago"' in pg
+    so_ent = adm.get(f"/financeiro/agenda-pagamentos?mes={mes}&ver=entradas").text.split("Lista do mês")[1]
+    assert "Condomínio Agenda" in so_ent and "Imobiliária Agenda" not in so_ent
+    # depois de lançada, a recorrente sai da previsão (vira conta)
+    from app import pagar
+    with SessionLocal() as db:
+        pagar.gerar(db, ini); db.commit()
+    pg = adm.get(f"/financeiro/agenda-pagamentos?mes={mes}").text
+    assert "recorrente, ainda não lançada" not in pg.split("Lista do mês")[1].split("SaaS Agenda")[1][:300]
+    assert "Agenda de pagamentos" in adm.get("/financeiro").text
+    assert entrar("tec@t.com").get("/financeiro/agenda-pagamentos", follow_redirects=False).status_code == 403

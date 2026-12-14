@@ -30,9 +30,11 @@ def _a_pagar() -> int:
         return 0
 
 
-def _comp(mes: str, hoje: date) -> str:
+def _comp(mes: str, hoje: date, db=None) -> str:
     import re
-    return mes if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mes or "") else folha.competencia_de(hoje)
+    if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mes or ""):
+        return mes
+    return folha.competencia_padrao(db, hoje) if db is not None else folha.competencia_de(hoje)
 
 
 def _resultado(p) -> tuple[str, str]:
@@ -48,7 +50,7 @@ def _resultado(p) -> tuple[str, str]:
 @app.get("/rh/folha", response_class=HTMLResponse)
 def rh_folha(request: Request, mes: str = "", u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
     hoje = _hoje()
-    comp = _comp(mes, hoje)
+    comp = _comp(mes, hoje, db)
     a, m = int(comp[:4]), int(comp[5:])
     ini, fim = date(a, m, 1), date(a + (m == 12), m % 12 + 1, 1)
     linhas = folha.folha(db, comp, hoje)
@@ -59,12 +61,15 @@ def rh_folha(request: Request, mes: str = "", u: Usuario = Depends(so_admin), db
     prox = f"{a + (m == 12)}-{m % 12 + 1:02d}"
     return render(request, "rh_folha.html", u=u, linhas=linhas, hist=hist, comp=comp, hoje=hoje, pix_ok=pix_ok,
                   resumo=folha.resumo_mes(db, comp), ant=ant, prox=prox, atual=comp == folha.competencia_de(hoje),
-                  funcionarios=[ln["fu"] for ln in linhas])
+                  funcionarios=[ln["fu"] for ln in linhas], agendados=folha.agendados(db),
+                  pagamento_em=folha.dia_pagamento(type("F", (), {"dia_pagamento": 10})(), comp),
+                  he_fecha=folha.he_fecha(comp), proxima_he=folha.proxima_he(comp), comp_rotulo=folha.comp_rotulo)
 
 
 @app.post("/rh/folha/lancar", dependencies=[Depends(checar_csrf)])
 def rh_folha_lancar(request: Request, funcionario_id: str = Form(""), tipo: str = Form("adiantamento"),
                     valor: str = Form(""), data: str = Form(""), descricao: str = Form(""), como: str = Form("manual"),
+                    data_agendada: str = Form(""),
                     u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
     fu = db.get(Funcionario, _int(funcionario_id) or 0)
     try:
@@ -74,11 +79,17 @@ def rh_folha_lancar(request: Request, funcionario_id: str = Form(""), tipo: str 
             v = centavos(valor)
         except (ValueError, TypeError):
             raise folha.ErroFolha("Valor inválido.")
-        p = folha.lancar(db, fu, tipo, v, _hoje(), data=_data(data), descricao=descricao, por_pix=como == "pix",
-                         autor_id=u.id)
+        agendar = como == "agendar"
+        p = folha.lancar(db, fu, tipo, v, _hoje(), data=_data(data_agendada if agendar else data), descricao=descricao,
+                         por_pix=como == "pix", agendar=agendar, autor_id=u.id)
     except folha.ErroFolha as e:
         flash(request, str(e), "erro")
         return voltar("/rh/folha")
+    if p.status == "agendado":
+        flash(request, f"{TIPOS_PAGAMENTO_RH[p.tipo]} de {brl(p.valor)} para {p.funcionario.nome} agendado para "
+                       f"{p.data:%d/%m/%Y}. No dia, o Nexus avisa e o Pix só sai quando você aprovar."
+              + (f" {p.erro}" if p.erro else ""), "ok" if not p.erro else "aviso")
+        return voltar("/rh/folha#agendados")
     flash(request, *_resultado(p))
     return voltar("/rh/folha")
 
@@ -88,7 +99,7 @@ def rh_folha_salario(request: Request, funcionario_id: str = Form(""), mes: str 
                      data: str = Form(""), confere: str = Form(""), u: Usuario = Depends(so_admin),
                      db: Session = Depends(get_db)):
     hoje = _hoje()
-    comp = _comp(mes, hoje)
+    comp = _comp(mes, hoje, db)
     fu = db.get(Funcionario, _int(funcionario_id) or 0)
     try:
         if not fu:
@@ -119,6 +130,18 @@ def rh_folha_consultar(request: Request, pid: int, u: Usuario = Depends(so_admin
     return voltar(f"/rh/folha?mes={p.data:%Y-%m}")
 
 
+@app.post("/rh/folha/{pid}/aprovar", dependencies=[Depends(checar_csrf)])
+def rh_folha_aprovar(request: Request, pid: int, u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    p = _pag(db, pid)
+    try:
+        folha.aprovar_agendado(db, p, _hoje())
+    except folha.ErroFolha as e:
+        flash(request, str(e), "erro")
+        return voltar("/rh/folha#agendados")
+    flash(request, *_resultado(p))
+    return voltar("/rh/folha")
+
+
 @app.post("/rh/folha/{pid}/cancelar", dependencies=[Depends(checar_csrf)])
 def rh_folha_cancelar(request: Request, pid: int, u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
     p = _pag(db, pid)
@@ -130,11 +153,38 @@ def rh_folha_cancelar(request: Request, pid: int, u: Usuario = Depends(so_admin)
     return voltar(f"/rh/folha?mes={p.data:%Y-%m}")
 
 
+def _holerite(db, fu, comp, hoje, ln=None):
+    ln = ln or folha.calcular(db, fu, comp, hoje)
+    return {"comp": comp, "comp_rotulo": folha.comp_rotulo(comp), "salario": fu.salario or 0, "he_min": ln["he_min"],
+            "he_valor": ln["he_valor"], "horas": ln["horas"], "vencimento": ln["vencimento"],
+            "valor_hora": folha.valor_hora(fu), "adicional": config.FOLHA_HE_ADICIONAL}
+
+
 @app.get("/rh/folha/{pid}/recibo.pdf")
 def rh_folha_recibo(pid: int, u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
     p = _pag(db, pid)
     from .pdf_folha import pdf_recibo_folha
     abat = db.scalars(select(PagamentoFuncionario).where(PagamentoFuncionario.abatido_em_id == p.id)
                       .order_by(PagamentoFuncionario.data)).all()
-    return Response(pdf_recibo_folha(p, abat), media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="recibo_{p.id}.pdf"'})
+    hol = _holerite(db, p.funcionario, p.competencia, _hoje()) if p.tipo == "salario" and p.competencia else None
+    nome = "holerite" if hol else "recibo"
+    return Response(pdf_recibo_folha(p, abat, hol), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{nome}_{p.id}.pdf"'})
+
+
+@app.get("/rh/folha/previa.pdf")
+def rh_folha_previa(funcionario: int, mes: str = "", u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    """Holerite antes de pagar: para conferir e mostrar ao funcionário."""
+    fu = db.get(Funcionario, funcionario)
+    if not fu:
+        raise HTTPException(404)
+    hoje = _hoje()
+    comp = _comp(mes, hoje, db)
+    ln = folha.calcular(db, fu, comp, hoje)
+    if ln["pago"]:
+        return rh_folha_recibo(ln["pago"].id, u, db)
+    p = PagamentoFuncionario(funcionario=fu, tipo="salario", competencia=comp, data=ln["vencimento"],
+                             valor=ln["liquido"], bruto=ln["bruto"], forma="manual", status="previa")
+    from .pdf_folha import pdf_recibo_folha
+    return Response(pdf_recibo_folha(p, ln["descontar"], _holerite(db, fu, comp, hoje, ln), previa=True),
+                    media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="holerite_previa.pdf"'})
