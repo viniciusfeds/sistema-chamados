@@ -575,3 +575,7 @@ body.com-menu main{max-width:1600px}
 .pl-previsto,.leg-planilha .pl-previsto{background:#fff;color:#5F6B7A;border:1px dashed #9AA3AF}
 .leg-planilha{font-size:.82rem;color:var(--cinza);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .leg-planilha i{display:inline-block;width:14px;height:12px;border-radius:3px;margin-left:8px}
+
+/* compras */
+.comparativo td.melhor-preco { background: #E6F4EA; font-weight: 600; }
+.itens-tab select, .itens-tab input { min-width: 0; }

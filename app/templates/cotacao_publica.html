@@ -1,0 +1,30 @@
+{% extends "publico_base.html" %}
+{% block titulo %}Cotação {{ c.numero_fmt }}{% endblock %}
+{% block cabecalho %}{{ config.EMPRESA_RAZAO or config.EMPRESA_NOME }}{% endblock %}
+{% block conteudo %}
+<div class="card">
+  <h1 style="margin-top:0">Pedido de cotação {{ c.numero_fmt }}</h1>
+  <p style="margin:0">Para: <b>{{ cf.fornecedor.exibicao }}</b>{% if c.prazo %} · responder até <b>{{ c.prazo|data }}</b>{% endif %}</p>
+  {% if c.observacao %}<p class="muted">{{ c.observacao }}</p>{% endif %}
+  {% if cf.respondido_em %}<p style="color:#2E7D4F"><b>Recebemos sua cotação em {{ cf.respondido_em|local }}.</b> {{ 'Você pode corrigir os valores abaixo.' if aberta }}</p>{% endif %}
+</div>
+{% if aberta %}
+<form class="card" method="post" action="/cotacao/{{ cf.token }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table class="resp">
+    <thead><tr><th>Item</th><th>Quantidade</th><th style="width:170px">Valor unitário (R$)</th></tr></thead>
+    <tbody>{% for it in c.itens %}{% set v = cf.preco(it.id) %}<tr>
+      <td data-l="Item"><b>{{ it.descricao }}</b></td><td data-l="Quantidade">{{ ('%g'|format(it.quantidade)).replace('.', ',') }} {{ it.unidade }}</td>
+      <td data-l="Valor unitário"><input name="preco_{{ it.id }}" inputmode="decimal" value="{{ v|brl_num if v is not none else '' }}" placeholder="vazio = não tenho"></td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="grid3" style="margin-top:10px">
+    <div class="campo"><label>Frete (R$)</label><input name="frete" inputmode="decimal" value="{{ cf.frete|brl_num if cf.frete else '' }}" placeholder="0 = grátis"></div>
+    <div class="campo"><label>Prazo de entrega (dias)</label><input name="prazo_dias" inputmode="numeric" value="{{ cf.prazo_entrega_dias if cf.prazo_entrega_dias is not none else '' }}"></div>
+    <div class="campo"><label>Condições de pagamento</label><input name="condicoes" maxlength="200" value="{{ cf.condicoes or '' }}" placeholder="Ex.: boleto 28 dias"></div>
+    <div class="campo"><label>Seu nome</label><input name="respondente" maxlength="120" value="{{ cf.respondente or '' }}"></div>
+  </div>
+  <div class="campo"><label>Observações</label><textarea name="observacao" rows="2" maxlength="2000">{{ cf.observacao or '' }}</textarea></div>
+  <button class="btn">Enviar cotação</button>
+</form>
+{% else %}<div class="card"><p style="margin:0">Esta cotação foi encerrada. Obrigado pela participação.</p></div>{% endif %}
+{% endblock %}

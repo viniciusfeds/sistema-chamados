@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}Histórico de preços{% endblock %}
+{% block conteudo %}
+{{ abas_compras('precos') }}
+<div class="cab"><div><h1>Histórico de preços</h1><div class="muted">Quanto cada fornecedor cobrou pelo mesmo item, nas compras registradas.</div></div></div>
+<div class="card"><form method="get" class="acoes-orc"><input name="q" value="{{ q if not produto else produto.descricao }}" placeholder="Ex.: cabo cat6, câmera bullet, conector RJ45" style="flex:1;min-width:240px"><button class="btn">Pesquisar</button></form></div>
+{% if h.resumo %}
+<div class="card" style="overflow-x:auto"><h2 style="margin-top:0">Por fornecedor</h2>
+<table class="resp"><thead><tr><th>Fornecedor</th><th>Compras</th><th class="valor">Menor preço</th><th class="valor">Último preço</th><th class="valor">Média</th></tr></thead>
+  <tbody>{% for r in h.resumo %}<tr><td data-l="Fornecedor"><b>{{ r.fornecedor }}</b>{% if loop.first and h.resumo|length > 1 %} <span class="selo" style="background:#2E7D4F">mais barato</span>{% endif %}</td><td data-l="Compras">{{ r.vezes }}</td>
+    <td data-l="Menor" class="valor">{{ r.menor|rs }}</td><td data-l="Último" class="valor">{{ r.ultimo|rs }} <span class="muted" style="font-size:.75rem">{{ r.ultima_data|data }}</span></td><td data-l="Média" class="valor">{{ r.media|rs if r.media is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card" style="overflow-x:auto"><h2 style="margin-top:0">Compras</h2>
+<table class="resp"><thead><tr><th>Data</th><th>Item</th><th>Fornecedor</th><th>Qtd</th><th class="valor">Unitário</th><th></th></tr></thead>
+  <tbody>{% for it, c in h.linhas %}<tr><td data-l="Data">{{ c.data|data }}</td><td data-l="Item">{{ it.descricao }}</td><td data-l="Fornecedor">{{ c.fornecedor.exibicao if c.fornecedor else '—' }}</td>
+    <td data-l="Qtd">{{ ('%g'|format(it.quantidade)).replace('.', ',') }} {{ it.unidade }}</td><td data-l="Unitário" class="valor">{{ it.valor_unitario|rs }}</td><td><a href="/compras/{{ c.numero }}">{{ c.numero_fmt }}</a></td></tr>{% endfor %}</tbody></table></div>
+{% elif q or produto %}<div class="card"><p class="muted" style="margin:0">Nenhuma compra encontrada para esse item.</p></div>{% endif %}
+{% endblock %}

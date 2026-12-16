@@ -1,5 +1,27 @@
 # Histórico de versões
 
+## 1.46.0 — 2026-12-16
+- **Módulo de compras** (menu Compras), do pedido do técnico até o material chegar:
+  - **Pedir material**: o técnico pede material ou ferramenta (itens, quantidade, valor estimado, motivo, urgente,
+    para quando) e diz para onde vai — estoque, direto para um chamado ou uso interno. Botão “Pedir material” no
+    chamado. Pedidos até o **limite de aprovação** (Configurações → Compras, padrão R$ 300) são aprovados na hora;
+    acima disso o administrador aprova ou recusa (com motivo) e recebe aviso por e-mail
+  - **Fornecedores**: cadastro com CNPJ, contato, e-mail, telefone, endereço, o que vende e chave Pix. Fornecedor que
+    vem pelo XML de uma nota é cadastrado sozinho
+  - **Cotação**: escolha os itens e os fornecedores; cada um recebe um e-mail com um link para informar preço,
+    frete, prazo de entrega e condições direto no sistema (sem senha, pode corrigir enquanto estiver aberta).
+    Respostas por telefone/WhatsApp são lançadas à mão. Comparativo lado a lado com o menor preço de cada item e o
+    menor total; escolher outro fornecedor exige justificativa. A escolha gera a compra
+  - **Compra**: fornecedor, itens, frete, desconto e nota (PDF/foto ou XML). Com o **XML da NF-e**, fornecedor,
+    itens, códigos, NCM, frete e **parcelas (duplicatas)** vêm preenchidos; avisa se a nota não é para o CNPJ da
+    empresa. O valor vai para o **contas a pagar** (já pago, a pagar ou uma conta por parcela da nota)
+  - **Recebimento / conferência**: informa o que chegou; o que faltar fica pendente (recebida em parte). Entra no
+    **estoque** com o custo da compra (o produto é criado no catálogo se não existir) e, se o destino é um chamado,
+    já sai como peça usada no chamado — o custo vai para o cliente
+  - **Histórico de preços**: pesquise um item e veja quanto cada fornecedor cobrou — menor, último e média
+  - Cancelar compra não recebida cancela as contas em aberto
+- Configurações → Compras: limite de aprovação automática e prazo padrão para responder a cotação
+
 ## 1.45.0 — 2026-12-14
 - **Benefícios** (RH → Benefícios): cadastre benefícios como cesta básica, bônus ou vale-gás, com a regra para ter
   direito no mês — perde com X atrasos e/ou X faltas — e para quem vale (todos ou alguns funcionários). Três formas:

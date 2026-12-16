@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras, itens_editor with context %}
+{% block titulo %}Pedir material{% endblock %}
+{% block conteudo %}
+{{ abas_compras('solicitacoes') }}
+<div class="cab"><div><h1>Pedir material ou ferramenta</h1>
+  <div class="muted">{% if limite > 0 %}Pedidos de até {{ (limite * 100)|round|int|rs }} (pelo valor estimado) são aprovados na hora; acima disso, o administrador aprova.{% else %}Todo pedido passa pela aprovação do administrador.{% endif %}</div></div></div>
+<form class="card" method="post" action="/compras/solicitacoes">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 style="margin-top:0">Itens</h2>
+  {{ itens_editor([], produtos, 'solicitacao') }}
+  <div class="grid3" style="margin-top:12px">
+    <div class="campo"><label>Para onde vai</label><select name="destino" onchange="document.getElementById('campo-ch').style.display = this.value === 'chamado' ? '' : 'none'">
+      {% for k, r in DESTINOS_COMPRA.items() %}<option value="{{ k }}" {{ 'selected' if (ch and k == 'chamado') or (not ch and k == 'estoque') }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="campo" id="campo-ch" style="{{ '' if ch else 'display:none' }}"><label>Nº do chamado</label><input name="chamado" inputmode="numeric" value="{{ ch.numero if ch else '' }}" placeholder="Ex.: 1234">{% if ch %}<div class="dica">{{ ch.numero_fmt }} — {{ ch.unidade.nome }}</div>{% endif %}</div>
+    <div class="campo"><label>Precisa até <span class="muted">(opcional)</span></label><input type="date" name="precisa_ate"></div>
+  </div>
+  <div class="campo"><label>Motivo — para que é o material</label><textarea name="motivo" rows="3" required placeholder="Ex.: Troca de 2 câmeras queimadas no bloco B; a escada da van quebrou."></textarea></div>
+  <label class="check"><input type="checkbox" name="urgente" value="1" style="width:auto"> Urgente</label>
+  <div class="acoes-orc" style="margin-top:8px"><button class="btn">Enviar pedido</button><a class="btn sec" href="/compras">Cancelar</a></div>
+</form>
+{% endblock %}

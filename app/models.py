@@ -1234,6 +1234,8 @@ class ContaPagar(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     descricao: Mapped[str] = mapped_column(String(200))
     fornecedor: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    fornecedor_id: Mapped[int | None] = mapped_column(ForeignKey("fornecedores.id", ondelete="SET NULL"), nullable=True)
+    compra_id: Mapped[int | None] = mapped_column(ForeignKey("compras.id", ondelete="SET NULL"), nullable=True, index=True)
     categoria: Mapped[str | None] = mapped_column(String(60), nullable=True)
     cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), nullable=True,
                                                    index=True)
@@ -1638,3 +1640,251 @@ class BeneficioConcessao(Base):
 
     beneficio = relationship("BeneficioRH")
     funcionario = relationship("Funcionario")
+
+
+# ------------------------------------------------------------------ compras
+class Fornecedor(Base):
+    """Cadastro de fornecedores (distribuidores, lojas, prestadores)."""
+    __tablename__ = "fornecedores"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(160), index=True)              # razão social
+    nome_fantasia: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    documento: Mapped[str | None] = mapped_column(String(14), nullable=True, index=True)   # CNPJ/CPF, só dígitos
+    ie: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    contato: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    telefone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    cep: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    logradouro: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    numero: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    complemento: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    bairro: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    municipio: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    uf: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    categorias: Mapped[str | None] = mapped_column(String(200), nullable=True)   # o que vende (texto livre)
+    pix_chave: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    observacoes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def exibicao(self):
+        return self.nome_fantasia or self.nome
+
+    @property
+    def endereco(self):
+        partes = [f"{self.logradouro or ''}{', ' + self.numero if self.numero else ''}".strip(", "), self.bairro,
+                  f"{self.municipio or ''}{'/' + self.uf if self.uf else ''}".strip("/")]
+        return " · ".join(p for p in partes if p)
+
+
+STATUS_SOLICITACAO = {"solicitada": ("Aguardando aprovação", "#B07A00"), "aprovada": ("Aprovada", "#1F5FA8"),
+                      "cotacao": ("Em cotação", "#6B4EA2"), "comprada": ("Comprada", "#2E7D4F"),
+                      "recebida": ("Recebida", "#2E7D4F"), "recusada": ("Recusada", "#B3261E"),
+                      "cancelada": ("Cancelada", "#8A94A3")}
+DESTINOS_COMPRA = {"estoque": "Estoque", "chamado": "Direto para um chamado", "interno": "Uso interno / ferramenta"}
+
+
+class SolicitacaoCompra(Base):
+    """Pedido de material ou ferramenta feito pelo técnico (ou pelo escritório)."""
+    __tablename__ = "compras_solicitacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    solicitante_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    chamado_id: Mapped[int | None] = mapped_column(ForeignKey("chamados.id", ondelete="SET NULL"), nullable=True, index=True)
+    destino: Mapped[str] = mapped_column(String(10), default="estoque")
+    motivo: Mapped[str] = mapped_column(Text)
+    urgente: Mapped[bool] = mapped_column(Boolean, default=False)
+    precisa_ate: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="solicitada", index=True)
+    aprovado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    aprovado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resposta: Mapped[str | None] = mapped_column(String(300), nullable=True)       # motivo da recusa / observação
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    solicitante = relationship("Usuario", foreign_keys=[solicitante_id])
+    aprovado_por = relationship("Usuario", foreign_keys=[aprovado_por_id])
+    chamado = relationship("Chamado")
+    itens = relationship("ItemSolicitacao", back_populates="solicitacao", cascade="all, delete-orphan",
+                         order_by="ItemSolicitacao.ordem")
+
+    @property
+    def numero_fmt(self):
+        return f"SC-{self.numero:04d}"
+
+    @property
+    def total_estimado(self):
+        return sum(round((i.quantidade or 0) * (i.valor_estimado or 0)) for i in self.itens)
+
+
+class ItemSolicitacao(Base):
+    __tablename__ = "compras_solicitacao_itens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    solicitacao_id: Mapped[int] = mapped_column(ForeignKey("compras_solicitacoes.id", ondelete="CASCADE"), index=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    catalogo_id: Mapped[int | None] = mapped_column(ForeignKey("catalogo.id", ondelete="SET NULL"), nullable=True)
+    descricao: Mapped[str] = mapped_column(String(250))
+    tipo: Mapped[str] = mapped_column(String(10), default="material")           # material / ferramenta
+    quantidade: Mapped[float] = mapped_column(default=1)
+    unidade: Mapped[str] = mapped_column(String(6), default="UN")
+    valor_estimado: Mapped[int | None] = mapped_column(Integer, nullable=True)   # centavos por unidade
+
+    solicitacao = relationship("SolicitacaoCompra", back_populates="itens")
+    item = relationship("ItemCatalogo")
+
+
+class Cotacao(Base):
+    """Cotação enviada por e-mail a vários fornecedores; cada um responde pelo link."""
+    __tablename__ = "compras_cotacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    titulo: Mapped[str] = mapped_column(String(160))
+    solicitacao_id: Mapped[int | None] = mapped_column(ForeignKey("compras_solicitacoes.id", ondelete="SET NULL"), nullable=True)
+    prazo: Mapped[date | None] = mapped_column(Date, nullable=True)
+    observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="aberta")       # aberta / encerrada / cancelada
+    escolhido_id: Mapped[int | None] = mapped_column(Integer, nullable=True)      # CotacaoFornecedor escolhido
+    justificativa: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    compra_id: Mapped[int | None] = mapped_column(Integer, nullable=True)         # compra gerada
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    solicitacao = relationship("SolicitacaoCompra")
+    itens = relationship("ItemCotacao", back_populates="cotacao", cascade="all, delete-orphan", order_by="ItemCotacao.ordem")
+    fornecedores = relationship("CotacaoFornecedor", back_populates="cotacao", cascade="all, delete-orphan",
+                                foreign_keys="CotacaoFornecedor.cotacao_id", order_by="CotacaoFornecedor.id")
+
+    @property
+    def numero_fmt(self):
+        return f"COT-{self.numero:04d}"
+
+
+class ItemCotacao(Base):
+    __tablename__ = "compras_cotacao_itens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cotacao_id: Mapped[int] = mapped_column(ForeignKey("compras_cotacoes.id", ondelete="CASCADE"), index=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    catalogo_id: Mapped[int | None] = mapped_column(ForeignKey("catalogo.id", ondelete="SET NULL"), nullable=True)
+    descricao: Mapped[str] = mapped_column(String(250))
+    quantidade: Mapped[float] = mapped_column(default=1)
+    unidade: Mapped[str] = mapped_column(String(6), default="UN")
+
+    cotacao = relationship("Cotacao", back_populates="itens")
+
+
+class CotacaoFornecedor(Base):
+    """Convite de um fornecedor para a cotação e a resposta dele (preço por item, prazo, frete, condições)."""
+    __tablename__ = "compras_cotacao_fornecedores"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cotacao_id: Mapped[int] = mapped_column(ForeignKey("compras_cotacoes.id", ondelete="CASCADE"), index=True)
+    fornecedor_id: Mapped[int] = mapped_column(ForeignKey("fornecedores.id", ondelete="CASCADE"))
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    enviado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    erro_envio: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    respondido_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    precos: Mapped[dict | None] = mapped_column(JSON, nullable=True)            # {item_id: centavos por unidade}
+    frete: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prazo_entrega_dias: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    condicoes: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    respondente: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    lancado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)  # resposta por telefone
+
+    cotacao = relationship("Cotacao", back_populates="fornecedores", foreign_keys=[cotacao_id])
+    fornecedor = relationship("Fornecedor")
+
+    def preco(self, item_id):
+        v = (self.precos or {}).get(str(item_id))
+        return int(v) if v not in (None, "") else None
+
+    def total(self, itens):
+        if not self.respondido_em:
+            return None
+        soma = sum(round(it.quantidade * (self.preco(it.id) or 0)) for it in itens if self.preco(it.id) is not None)
+        return soma + (self.frete or 0)
+
+    def completo(self, itens):
+        return bool(self.respondido_em) and all(self.preco(it.id) is not None for it in itens)
+
+
+STATUS_COMPRA = {"comprada": ("Comprada — aguardando entrega", "#1F5FA8"), "parcial": ("Recebida em parte", "#B07A00"),
+                 "recebida": ("Recebida", "#2E7D4F"), "cancelada": ("Cancelada", "#8A94A3")}
+
+
+class Compra(Base):
+    """Compra feita a um fornecedor, com nota fiscal, pagamento, recebimento e destino do material."""
+    __tablename__ = "compras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    fornecedor_id: Mapped[int | None] = mapped_column(ForeignKey("fornecedores.id", ondelete="SET NULL"), nullable=True)
+    solicitacao_id: Mapped[int | None] = mapped_column(ForeignKey("compras_solicitacoes.id", ondelete="SET NULL"), nullable=True)
+    cotacao_id: Mapped[int | None] = mapped_column(ForeignKey("compras_cotacoes.id", ondelete="SET NULL"), nullable=True)
+    data: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(10), default="comprada", index=True)
+    destino: Mapped[str] = mapped_column(String(10), default="estoque")
+    chamado_id: Mapped[int | None] = mapped_column(ForeignKey("chamados.id", ondelete="SET NULL"), nullable=True, index=True)
+    frete: Mapped[int] = mapped_column(Integer, default=0)
+    desconto: Mapped[int] = mapped_column(Integer, default=0)
+    nf_numero: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    nf_chave: Mapped[str | None] = mapped_column(String(44), nullable=True, index=True)
+    nf_data: Mapped[date | None] = mapped_column(Date, nullable=True)
+    nf_arquivo: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    nf_xml: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recebido_em: Mapped[date | None] = mapped_column(Date, nullable=True)
+    recebido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    fornecedor = relationship("Fornecedor")
+    solicitacao = relationship("SolicitacaoCompra")
+    cotacao = relationship("Cotacao", foreign_keys=[cotacao_id])
+    chamado = relationship("Chamado")
+    recebido_por = relationship("Usuario", foreign_keys=[recebido_por_id])
+    itens = relationship("ItemCompra", back_populates="compra", cascade="all, delete-orphan", order_by="ItemCompra.ordem")
+
+    @property
+    def numero_fmt(self):
+        return f"PC-{self.numero:04d}"
+
+    @property
+    def subtotal(self):
+        return sum(i.total for i in self.itens)
+
+    @property
+    def total(self):
+        return self.subtotal + (self.frete or 0) - (self.desconto or 0)
+
+    @property
+    def pendentes(self):
+        return [i for i in self.itens if (i.quantidade_recebida or 0) < i.quantidade]
+
+
+class ItemCompra(Base):
+    __tablename__ = "compras_itens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    compra_id: Mapped[int] = mapped_column(ForeignKey("compras.id", ondelete="CASCADE"), index=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    catalogo_id: Mapped[int | None] = mapped_column(ForeignKey("catalogo.id", ondelete="SET NULL"), nullable=True)
+    codigo_fornecedor: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    descricao: Mapped[str] = mapped_column(String(250))
+    ncm: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    unidade: Mapped[str] = mapped_column(String(6), default="UN")
+    quantidade: Mapped[float] = mapped_column(default=1)
+    valor_unitario: Mapped[int] = mapped_column(Integer, default=0)       # centavos
+    quantidade_recebida: Mapped[float] = mapped_column(default=0)
+
+    compra = relationship("Compra", back_populates="itens")
+    item = relationship("ItemCatalogo")
+
+    @property
+    def total(self):
+        return round(self.quantidade * self.valor_unitario)

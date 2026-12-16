@@ -237,6 +237,13 @@ SECOES = [
               opcoes={"claude-sonnet-5-5": "Claude Sonnet 5.5 (recomendado)", "claude-haiku-5-5": "Claude Haiku 5.5 (econômico)",
                       "claude-opus-5-5": "Claude Opus 5.5 (mais capaz, mais caro)"}),
     ]),
+    ("compras", "Compras",
+     "Solicitações de material dos técnicos, cotação com fornecedores por e-mail e registro das compras.", [
+        Campo("COMPRAS_LIMITE_APROVACAO", "Solicitação até este valor (R$) é aprovada sem você", "num",
+              "Acima disso a solicitação espera a sua aprovação. 0 = tudo precisa de aprovação. O valor é o estimado "
+              "pelo técnico; sem estimativa, precisa de aprovação.", minimo=0, maximo=100000),
+        Campo("COMPRAS_PRAZO_COTACAO", "Prazo padrão para o fornecedor responder a cotação (dias)", "int", minimo=1, maximo=30),
+    ]),
     ("pagarinter", "Contas a pagar pelo Inter",
      "Pagar boletos e Pix copia e cola direto de Financeiro → Contas a pagar. A integração do Inter precisa das "
      "permissões “Pagamento de boleto” e “Pagamento Pix”. Cada pagamento só sai depois do seu clique.", [

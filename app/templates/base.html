@@ -52,6 +52,7 @@
     {% if u.equipe %}{% set nresp = respostas_nao_lidas() %}<a href="/respostas-whatsapp" class="{{ 'ativo' if p.startswith('/respostas-whatsapp') }}" title="Respostas do WhatsApp">{{ ico('novo') }}<span>Respostas WhatsApp</span>{% if nresp %}<b class="badge-alerta" title="Respostas não lidas">{{ nresp }}</b>{% endif %}</a>{% endif %}
     {% if u.equipe and u.pode('agenda') %}<a href="/agenda" class="{{ 'ativo' if p.startswith('/agenda') }}" title="Agenda">{{ ico('agenda') }}<span>Agenda</span></a>{% endif %}
     {% if u.equipe and u.pode('preventivas') %}<a href="/preventivas" class="{{ 'ativo' if p.startswith('/preventivas') }}" title="Manutenção preventiva">{{ ico('preventiva') }}<span>Preventivas</span></a>{% endif %}
+    {% if u.equipe %}{% set ncomp = compras_pendentes(u) %}<a href="/compras" class="{{ 'ativo' if p.startswith('/compras') }}" title="Compras">{{ ico('inventario') }}<span>Compras</span>{% if ncomp %}<b class="badge-alerta" title="Pedidos de material a aprovar">{{ ncomp }}</b>{% endif %}</a>{% endif %}
     {% if u.equipe and (u.pode('inventario') or u.papel == 'admin') %}
     <div class="lat-grupo">Operação</div>
     {% if u.pode('inventario') %}<a href="/inventario" class="{{ 'ativo' if p.startswith('/inventario') }}" title="Inventário">{{ ico('inventario') }}<span>Inventário</span>{% if alerta_oc and alerta_oc[0] %}<b class="badge-alerta" id="badge-oc">{{ alerta_oc[0] }}</b>{% endif %}</a>{% endif %}

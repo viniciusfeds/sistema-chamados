@@ -4282,3 +4282,188 @@ def test_beneficios_cesta_basica_pelo_ponto_e_na_folha(monkeypatch):
     pf = adm.get("/rh/funcionarios?novo=1").text
     assert 'name="hora_entrada"' in pf
     assert entrar("tec@t.com").get("/rh/beneficios", follow_redirects=False).status_code == 403
+
+
+# ------------------------------------------------------------------ compras
+_XML_COMPRA = """<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe35261211222333000144550010000045671000045678" versao="4.00">
+<ide><nNF>4567</nNF><serie>1</serie><dhEmi>2026-12-10T10:00:00-03:00</dhEmi></ide>
+<emit><CNPJ>11222333000144</CNPJ><xNome>Distribuidora Casa Verde Ltda</xNome><xFant>Casa Verde Eletronicos</xFant><IE>123</IE>
+<enderEmit><xLgr>Av Casa Verde</xLgr><nro>100</nro><xBairro>Casa Verde</xBairro><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>02500000</CEP><fone>1133334444</fone></enderEmit></emit>
+<dest><CNPJ>32402010000140</CNPJ></dest>
+<det nItem="1"><prod><cProd>CB6</cProd><xProd>Cabo UTP Cat6 305m</xProd><NCM>85444200</NCM><uCom>CX</uCom><qCom>2.0000</qCom><vProd>1200.00</vProd></prod></det>
+<det nItem="2"><prod><cProd>RJ45</cProd><xProd>Conector RJ45 Cat6</xProd><NCM>85366990</NCM><uCom>PC</uCom><qCom>100</qCom><vProd>80.00</vProd></prod></det>
+<total><ICMSTot><vFrete>20.00</vFrete><vNF>1300.00</vNF></ICMSTot></total>
+<cobr><dup><nDup>001</nDup><dVenc>2027-01-10</dVenc><vDup>650.00</vDup></dup><dup><nDup>002</nDup><dVenc>2027-02-10</dVenc><vDup>650.00</vDup></dup></cobr>
+</infNFe></NFe></nfeProc>"""
+
+
+def test_compras_solicitacao_cotacao_compra_e_recebimento(monkeypatch):
+    from app import compras, config, rotas_financeiro
+    from app.models import (Chamado, Compra, ContaPagar, Cotacao, Fornecedor, ItemCatalogo, MovimentoEstoque,
+                            SolicitacaoCompra)
+    monkeypatch.setattr(config, "COMPRAS_LIMITE_APROVACAO", 300.0)
+    monkeypatch.setattr(config, "SMTP_HOST", "smtp.exemplo")
+    monkeypatch.setattr(config, "EMPRESA_CNPJ", "32402010000140")
+    emails = []
+    monkeypatch.setattr(rotas_financeiro, "enviar_email", lambda para, ass, corpo, anexos=(): emails.append((para, corpo)))
+    hoje = date.today()
+    with SessionLocal() as db:
+        db.add(Chamado(numero=9950, unidade_id=IDS["torre"], titulo="Rede do bloco B", assunto="Rede do bloco B",
+                       problema="p", abertura=hoje))
+        db.commit()
+    tec, adm = entrar("tec@t.com"), entrar("admin@t.com")
+
+    # técnico pede material pelo chamado: pequeno → aprovado na hora; grande → espera aprovação
+    pg = tec.get("/compras/solicitacoes/nova?chamado=9950").text
+    assert "Pedir material ou ferramenta" in pg and "R$ 300,00" in pg
+    tok = _csrf(pg)
+    r = tec.post("/compras/solicitacoes", data={"csrf": tok, "motivo": "Trocar conectores", "destino": "chamado", "chamado": "9950",
+                                                "descricao": ["Conector RJ45"], "quantidade": ["10"], "unidade": ["PC"],
+                                                "valor": ["1,00"], "catalogo": [""], "tipo": ["material"]})
+    assert "aprovada automaticamente" in r.text
+    assert "Conte o motivo" in tec.post("/compras/solicitacoes", data={"csrf": tok, "motivo": "", "descricao": ["X"], "quantidade": ["1"],
+                                                                      "unidade": ["UN"], "valor": [""], "catalogo": [""], "tipo": ["material"]}).text
+    r = tec.post("/compras/solicitacoes", data={"csrf": tok, "motivo": "Cabear bloco B", "destino": "chamado", "chamado": "9950",
+                                                "urgente": "1", "descricao": ["Cabo UTP Cat6 305m", "Conector RJ45 Cat6"],
+                                                "quantidade": ["2", "100"], "unidade": ["CX", "PC"], "valor": ["650,00", "0,90"],
+                                                "catalogo": ["", ""], "tipo": ["material", "material"]})
+    assert "Aguarda a aprovação" in r.text
+    with SessionLocal() as db:
+        sols = db.scalars(select(SolicitacaoCompra).order_by(SolicitacaoCompra.id)).all()
+        assert [s.status for s in sols][-2:] == ["aprovada", "solicitada"]
+        sc = sols[-1].numero
+    assert tec.get("/compras/cotacoes/nova", follow_redirects=False).status_code in (302, 303, 403)
+    assert 'title="Pedidos de material a aprovar">1<' in adm.get("/compras").text
+    pg = adm.get(f"/compras/solicitacoes/{sc}").text
+    assert "Aprovar este pedido?" in pg
+    assert "motivo" in adm.post(f"/compras/solicitacoes/{sc}/decidir", data={"csrf": _csrf(pg), "decisao": "recusar"}).text.lower()
+    r = adm.post(f"/compras/solicitacoes/{sc}/decidir", data={"csrf": _csrf(pg), "decisao": "aprovar"})
+    assert "aprovada" in r.text and "Fazer cotação com fornecedores" in r.text
+
+    # fornecedores
+    pg = adm.get("/compras/fornecedores?novo=1").text
+    tok = _csrf(pg)
+    for nome, email, cid in (("Eletro Guarulhos", "vendas@guarulhos.exemplo", "Guarulhos"), ("Rede Sul", "", "Sao Paulo")):
+        r = adm.post("/compras/fornecedores/salvar", data={"csrf": tok, "nome": nome, "email": email, "municipio": cid, "uf": "SP",
+                                                           "categorias": "cabos, rede"})
+        assert f"Fornecedor {nome} salvo" in r.text
+    assert "sem e-mail (não recebe cotação)" in adm.get("/compras/fornecedores").text
+    with SessionLocal() as db:
+        fg = db.scalar(select(Fornecedor).where(Fornecedor.nome == "Eletro Guarulhos"))
+        fs = db.scalar(select(Fornecedor).where(Fornecedor.nome == "Rede Sul"))
+        fgid, fsid = fg.id, fs.id
+
+    # cotação: e-mail com link, o fornecedor responde pela página pública
+    pg = adm.get(f"/compras/cotacoes/nova?solicitacao={sc}").text
+    assert "Cabo UTP Cat6 305m" in pg
+    r = adm.post("/compras/cotacoes", data={"csrf": _csrf(pg), "titulo": "Cabos bloco B", "solicitacao": str(sc), "enviar": "1",
+                                            "fornecedores_ids": [str(fgid), str(fsid)],
+                                            "descricao": ["Cabo UTP Cat6 305m", "Conector RJ45 Cat6"], "quantidade": ["2", "100"],
+                                            "unidade": ["CX", "PC"], "catalogo": ["", ""]})
+    assert "E-mail enviado a 1 fornecedor(es)" in r.text and "Rede Sul: sem e-mail" in r.text
+    assert emails and emails[0][0] == "vendas@guarulhos.exemplo"
+    link = re.search(r"https?://[^\s]+/cotacao/([\w-]+)", emails[0][1]).group(1)
+    with SessionLocal() as db:
+        c = db.scalar(select(Cotacao).order_by(Cotacao.id.desc()))
+        cnum, itens = c.numero, [i.id for i in c.itens]
+        cf_sul = next(x for x in c.fornecedores if x.fornecedor_id == fsid)
+        tok_sul, cf_sul_id = cf_sul.token, cf_sul.id
+        assert c.solicitacao.status == "cotacao"
+    pub = TestClient(app)
+    pg = pub.get(f"/cotacao/{link}").text
+    assert "Pedido de cotação" in pg and "Cabo UTP Cat6 305m" in pg
+    assert pub.get("/cotacao/token-que-nao-existe-123456").status_code == 404
+    r = pub.post(f"/cotacao/{link}", data={"csrf": _csrf(pg), f"preco_{itens[0]}": "700,00", f"preco_{itens[1]}": "1,00",
+                                           "frete": "0", "prazo_dias": "1", "condicoes": "boleto 28 dias", "respondente": "Ana"})
+    assert "Cotação enviada" in r.text
+    # Rede Sul respondeu por telefone: lançado pelo admin (mais barato no total)
+    pg = adm.get(f"/compras/cotacoes/{cnum}").text
+    assert "Copiar link" in pg and "Eletro Guarulhos" in pg
+    adm.post(f"/compras/cotacoes/{cnum}/acao", data={"csrf": _csrf(pg), "operacao": "lancar", "cf_id": cf_sul_id,
+                                                     f"preco_{itens[0]}": "600,00", f"preco_{itens[1]}": "0,80", "frete": "20,00",
+                                                     "prazo_dias": "3"})
+    pg = adm.get(f"/compras/cotacoes/{cnum}").text
+    assert "★ menor total" in pg and "melhor-preco" in pg and "Escolher e gerar compra" in pg
+    with SessionLocal() as db:
+        cf_g = db.scalar(select(Cotacao).where(Cotacao.numero == cnum)).fornecedores
+        cf_g_id = next(x.id for x in cf_g if x.fornecedor_id == fgid)
+    r = adm.post(f"/compras/cotacoes/{cnum}/acao", data={"csrf": _csrf(pg), "operacao": "escolher", "cf_id": cf_g_id, "justificativa": ""})
+    assert "justific" in r.text.lower()
+    r = adm.post(f"/compras/cotacoes/{cnum}/acao", data={"csrf": _csrf(pg), "operacao": "escolher", "cf_id": cf_sul_id})
+    assert "Rede Sul escolhido" in r.text and "Receber / conferir o que chegou" in r.text
+    assert "foi encerrada" in pub.get(f"/cotacao/{tok_sul}").text
+    with SessionLocal() as db:
+        p = db.scalar(select(Compra).order_by(Compra.id.desc()))
+        assert p.fornecedor_id == fsid and p.total == 600 * 2 * 100 + 80 * 100 + 2000 and p.destino == "chamado"
+        pnum = p.numero
+        assert db.scalar(select(Cotacao).where(Cotacao.numero == cnum)).status == "encerrada"
+
+    # lança o pagamento e recebe em duas vezes: entra no estoque e já vai para o chamado
+    pg = adm.get(f"/compras/{pnum}").text
+    r = adm.post(f"/compras/{pnum}/acao", data={"csrf": _csrf(pg), "operacao": "pagamento", "pagamento": "a_pagar", "forma": "boleto",
+                                                "vencimento": hoje.isoformat()})
+    assert "Lançado no contas a pagar" in r.text
+    with SessionLocal() as db:
+        p = db.scalar(select(Compra).where(Compra.numero == pnum))
+        ids = [i.id for i in p.itens]
+        contas = db.scalars(select(ContaPagar).where(ContaPagar.compra_id == p.id)).all()
+        assert len(contas) == 1 and contas[0].valor == p.total and contas[0].fornecedor_id == fsid
+    pg = tec.get(f"/compras/{pnum}").text
+    r = tec.post(f"/compras/{pnum}/receber", data={"csrf": _csrf(pg), f"rec_{ids[0]}": "2", f"rec_{ids[1]}": "60"})
+    assert "Recebimento parcial: falta 1 item(ns)" in r.text and "falta 40 PC" in r.text
+    assert "chegou mais do que falta" in tec.post(f"/compras/{pnum}/receber", data={"csrf": _csrf(pg), f"rec_{ids[1]}": "41"}).text
+    r = tec.post(f"/compras/{pnum}/receber", data={"csrf": _csrf(pg), f"rec_{ids[1]}": "40"})
+    assert "Recebimento completo" in r.text
+    from app import estoque
+    with SessionLocal() as db:
+        p = db.scalar(select(Compra).where(Compra.numero == pnum))
+        assert p.status == "recebida" and p.solicitacao.status == "recebida"
+        cabo = db.scalar(select(ItemCatalogo).where(ItemCatalogo.descricao == "Cabo UTP Cat6 305m"))
+        assert cabo and cabo.estoque == 0 and cabo.custo == 60000
+        ch = db.scalar(select(Chamado).where(Chamado.numero == 9950))
+        pecas = {x["item"].descricao: x["qtd"] for x in estoque.pecas_do_chamado(db, ch)}
+        assert pecas.get("Cabo UTP Cat6 305m") == 2 and pecas.get("Conector RJ45 Cat6") == 100
+    assert "não dá para cancelar" in adm.post(f"/compras/{pnum}/acao", data={"csrf": _csrf(adm.get(f"/compras/{pnum}").text),
+                                                                           "operacao": "cancelar"}).text
+
+    # compra pelo XML da nota: fornecedor novo, itens, frete e duplicatas → 2 parcelas no contas a pagar
+    pg = adm.get("/compras/nova").text
+    r = adm.post("/compras/nova/xml", data={"csrf": _csrf(pg)}, files={"arquivo": ("nf.xml", _XML_COMPRA.encode(), "text/xml")})
+    assert "Nota 4567/1" in r.text and "Fornecedor novo" in r.text and "CB6" in r.text and "Parcelas:" in r.text
+    xml_tok = re.search(r'name="xml" value="(\w+)"', r.text).group(1)
+    r = adm.post("/compras/salvar", data={"csrf": _csrf(r.text), "xml": xml_tok, "fornecedor_id": "", "data": "2026-12-10",
+                                          "destino": "estoque", "descricao": ["Cabo UTP Cat6 305m", "Conector RJ45 Cat6"],
+                                          "quantidade": ["2", "100"], "unidade": ["CX", "PC"], "valor": ["600,00", "0,80"],
+                                          "catalogo": ["", ""], "codigo": ["CB6", "RJ45"], "ncm": ["85444200", "85366990"],
+                                          "frete": "20,00", "pagamento": "a_pagar", "forma": "boleto", "vencimento": ""})
+    assert "registrada: R$ 1.300,00" in r.text
+    with SessionLocal() as db:
+        f = db.scalar(select(Fornecedor).where(Fornecedor.documento == "11222333000144"))
+        assert f and f.nome_fantasia == "Casa Verde Eletronicos" and f.municipio == "Sao Paulo"
+        p = db.scalar(select(Compra).order_by(Compra.id.desc()))
+        assert p.nf_numero == "4567" and p.nf_chave.startswith("3526") and p.nf_xml
+        parc = db.scalars(select(ContaPagar).where(ContaPagar.compra_id == p.id).order_by(ContaPagar.vencimento)).all()
+        assert [(c.valor, c.vencimento.isoformat()) for c in parc] == [(65000, "2027-01-10"), (65000, "2027-02-10")]
+        # reaproveitou os produtos do catálogo criados no recebimento anterior
+        assert all(i.catalogo_id for i in p.itens)
+        p2 = p.numero
+    assert adm.get(f"/compras/{p2}/nota?xml=1").text.startswith("<?xml")
+
+    # histórico de preços: Rede Sul x Casa Verde
+    pg = adm.get("/compras/precos?q=cabo cat6").text
+    assert "Rede Sul" in pg and "Casa Verde Eletronicos" in pg and "R$ 600,00" in pg
+    # cancelar uma compra ainda não recebida cancela as contas abertas
+    r = adm.post(f"/compras/{p2}/acao", data={"csrf": _csrf(adm.get(f"/compras/{p2}").text), "operacao": "cancelar"})
+    assert "cancelada" in r.text
+    with SessionLocal() as db:
+        assert {c.status for c in db.scalars(select(ContaPagar).where(ContaPagar.compra_id == db.scalar(
+            select(Compra.id).where(Compra.numero == p2))))} == {"cancelado"}
+    # técnico não vê fornecedores nem cotações
+    assert tec.get("/compras/fornecedores", follow_redirects=False).status_code in (302, 303, 403)
+    assert "Pedir material" in tec.get("/chamados/9950").text
+    pg = adm.get("/compras?aba=cotacoes").text
+    assert "COT-" in pg and "Comprada" in pg
+    pg = adm.get("/compras?aba=compras").text
+    assert "PC-" in pg and "Casa Verde Eletronicos" in pg and "Recebida" in pg
+    assert "SC-" in tec.get("/compras").text and "Fornecedores" not in tec.get("/compras").text.split("<main")[-1]

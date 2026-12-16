@@ -1894,3 +1894,4 @@ from . import rotas_agenda_pagamentos  # noqa: E402,F401
 from . import rotas_assistente  # noqa: E402,F401
 from . import rotas_planilha_pagamentos  # noqa: E402,F401
 from . import rotas_beneficios  # noqa: E402,F401
+from . import rotas_compras  # noqa: E402,F401

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}{{ s.numero_fmt }}{% endblock %}
+{% block conteudo %}
+{{ abas_compras('solicitacoes') }}
+<div class="cab"><div><h1>Solicitação {{ s.numero_fmt }} <span class="selo" style="background:{{ STATUS_SOLICITACAO[s.status][1] }};vertical-align:middle">{{ STATUS_SOLICITACAO[s.status][0] }}</span>{% if s.urgente %} <span class="selo" style="background:#B3261E;vertical-align:middle">urgente</span>{% endif %}</h1>
+  <div class="muted">Pedida por {{ s.solicitante.nome if s.solicitante else '—' }} em {{ s.criado_em|local }} · {{ DESTINOS_COMPRA[s.destino] }}{% if s.chamado %} — <a href="/chamados/{{ s.chamado.numero }}">{{ s.chamado.numero_fmt }} ({{ s.chamado.unidade.nome }})</a>{% endif %}{% if s.precisa_ate %} · precisa até {{ s.precisa_ate|data }}{% endif %}</div></div></div>
+<div class="card">
+  <table class="resp">
+    <thead><tr><th>Item</th><th>Tipo</th><th>Qtd</th><th class="valor">Estimado (un.)</th><th class="valor">Total</th></tr></thead>
+    <tbody>{% for i in s.itens %}<tr><td data-l="Item"><b>{{ i.descricao }}</b></td><td data-l="Tipo">{{ 'Ferramenta' if i.tipo == 'ferramenta' else 'Material' }}</td>
+      <td data-l="Qtd">{{ ('%g'|format(i.quantidade)).replace('.', ',') }} {{ i.unidade }}</td>
+      <td data-l="Estimado" class="valor">{{ i.valor_estimado|rs if i.valor_estimado is not none else '—' }}</td>
+      <td data-l="Total" class="valor">{{ (i.quantidade * i.valor_estimado)|round|int|rs if i.valor_estimado is not none else '—' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p style="margin-bottom:0"><b>Motivo:</b> {{ s.motivo }}</p>
+  {% if s.resposta %}<p class="muted" style="margin-bottom:0">{{ 'Resposta' if s.status != 'aprovada' else 'Aprovação' }}{% if s.aprovado_por %} de {{ s.aprovado_por.nome }}{% endif %}: {{ s.resposta }}</p>{% endif %}
+</div>
+{% if u.papel == 'admin' %}
+  {% if s.status == 'solicitada' %}
+  <form class="card validar" method="post" action="/compras/solicitacoes/{{ s.numero }}/decidir">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">Aprovar este pedido?</h2>
+    <div class="campo"><label>Observação <span class="muted">(obrigatória para recusar)</span></label><input name="resposta" maxlength="300"></div>
+    <div class="acoes-orc"><button class="btn" name="decisao" value="aprovar">✔ Aprovar</button><button class="btn perigo" name="decisao" value="recusar">Recusar</button></div>
+  </form>
+  {% endif %}
+  {% if s.status in ('aprovada', 'cotacao') %}
+  <div class="card"><h2 style="margin-top:0">Próximo passo</h2>
+    <div class="acoes-orc"><a class="btn" href="/compras/cotacoes/nova?solicitacao={{ s.numero }}">Fazer cotação com fornecedores</a>
+      <a class="btn sec" href="/compras/nova?solicitacao={{ s.numero }}">Registrar a compra direto</a></div></div>
+  {% endif %}
+  {% if cotacoes or compras_feitas %}<div class="card"><h2 style="margin-top:0">Andamento</h2>
+    {% for c in cotacoes %}<div><a href="/compras/cotacoes/{{ c.numero }}">{{ c.numero_fmt }}</a> — cotação {{ c.status }}</div>{% endfor %}
+    {% for p in compras_feitas %}<div><a href="/compras/{{ p.numero }}">{{ p.numero_fmt }}</a> — {{ STATUS_COMPRA[p.status][0] }} · {{ p.total|rs }}</div>{% endfor %}</div>{% endif %}
+  {% if s.status not in ('comprada', 'recebida', 'cancelada', 'recusada') %}
+  <form method="post" action="/compras/solicitacoes/{{ s.numero }}/decidir" onsubmit="return confirm('Cancelar esta solicitação?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec peq" name="decisao" value="cancelar">Cancelar solicitação</button></form>
+  {% endif %}
+{% elif compras_feitas %}
+  <div class="card">{% for p in compras_feitas %}<div>Compra <a href="/compras/{{ p.numero }}">{{ p.numero_fmt }}</a> — {{ STATUS_COMPRA[p.status][0] }}</div>{% endfor %}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}Compras{% endblock %}
+{% block conteudo %}
+{{ abas_compras(aba) }}
+<div class="cab"><div><h1>Compras</h1>
+  <div class="muted">{{ 'Pedidos de material, cotações com fornecedores e as compras com nota, recebimento e destino.' if admin else 'Peça aqui material ou ferramenta para o trabalho em campo.' }}</div></div>
+  <div class="acoes-orc"><a class="btn" href="/compras/solicitacoes/nova">+ Pedir material</a>
+    {% if admin %}<a class="btn sec" href="/compras/cotacoes/nova">+ Cotação</a><a class="btn sec" href="/compras/nova">+ Registrar compra</a>{% endif %}</div></div>
+{% if admin %}
+<div class="cards">
+  <a style="--c:#B07A00" href="/compras?aba=solicitacoes&status=solicitada"><b>{{ n_aprovar }}</b><span>Aguardando sua aprovação</span></a>
+  <a style="--c:#1F5FA8" href="/compras?aba=solicitacoes&status=aprovada"><b>{{ n_aprovadas }}</b><span>Aprovadas, a comprar</span></a>
+  <a style="--c:#6B4EA2" href="/compras?aba=cotacoes"><b>{{ n_cotacoes }}</b><span>Cotações abertas</span></a>
+  <a style="--c:#2E7D4F" href="/compras?aba=compras&status=comprada"><b>{{ n_receber }}</b><span>Compras a receber</span></a>
+</div>
+{% endif %}
+
+{% if aba == 'solicitacoes' %}
+<div class="card" style="padding:0;overflow-x:auto">
+  {% if solicitacoes %}
+  <table class="resp">
+    <thead><tr><th>Nº</th><th>Quando</th>{% if admin %}<th>Quem pediu</th>{% endif %}<th>Itens</th><th>Destino</th><th class="valor">Estimado</th><th>Situação</th></tr></thead>
+    <tbody>{% for s in solicitacoes %}<tr>
+      <td data-l="Nº"><a href="/compras/solicitacoes/{{ s.numero }}"><b>{{ s.numero_fmt }}</b></a>{% if s.urgente %} <span class="selo" style="background:#B3261E">urgente</span>{% endif %}</td>
+      <td data-l="Quando">{{ s.criado_em|local }}</td>
+      {% if admin %}<td data-l="Quem pediu">{{ s.solicitante.nome if s.solicitante else '—' }}</td>{% endif %}
+      <td data-l="Itens">{% for i in s.itens[:3] %}{{ ('%g'|format(i.quantidade)).replace('.', ',') }} {{ i.unidade }} {{ i.descricao }}{{ '; ' if not loop.last }}{% endfor %}{% if s.itens|length > 3 %} <span class="muted">+{{ s.itens|length - 3 }}</span>{% endif %}</td>
+      <td data-l="Destino">{{ DESTINOS_COMPRA[s.destino] }}{% if s.chamado %}<div class="muted">{{ s.chamado.numero_fmt }}</div>{% endif %}</td>
+      <td data-l="Estimado" class="valor">{{ s.total_estimado|rs if s.total_estimado else '—' }}</td>
+      <td data-l="Situação"><span class="selo" style="background:{{ STATUS_SOLICITACAO[s.status][1] }}">{{ STATUS_SOLICITACAO[s.status][0] }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted" style="padding:16px">Nenhuma solicitação{{ ' com esse filtro' if status }}. {% if status %}<a href="/compras">Ver todas</a>{% endif %}</p>{% endif %}
+</div>
+{% elif aba == 'cotacoes' %}
+<div class="card" style="padding:0;overflow-x:auto">
+  {% if cotacoes %}
+  <table class="resp">
+    <thead><tr><th>Nº</th><th>Título</th><th>Prazo</th><th>Respostas</th><th>Situação</th></tr></thead>
+    <tbody>{% for c in cotacoes %}{% set nr = c.fornecedores|selectattr('respondido_em')|list|length %}<tr>
+      <td data-l="Nº"><a href="/compras/cotacoes/{{ c.numero }}"><b>{{ c.numero_fmt }}</b></a></td>
+      <td data-l="Título">{{ c.titulo }}<div class="muted">{{ c.itens|length }} item(ns)</div></td>
+      <td data-l="Prazo">{{ c.prazo|data if c.prazo else '—' }}</td>
+      <td data-l="Respostas"><b>{{ nr }}</b> de {{ c.fornecedores|length }}</td>
+      <td data-l="Situação">{% if c.status == 'aberta' %}<span class="selo" style="background:#6B4EA2">Aberta</span>{% elif c.status == 'encerrada' %}<span class="selo" style="background:#2E7D4F">Comprada</span>{% else %}<span class="selo" style="background:#8A94A3">Cancelada</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted" style="padding:16px">Nenhuma cotação ainda. <a href="/compras/cotacoes/nova">Criar cotação</a></p>{% endif %}
+</div>
+{% elif aba == 'compras' %}
+<div class="card"><form method="get" class="acoes-orc"><input type="hidden" name="aba" value="compras">
+  <select name="status" onchange="this.form.submit()" style="max-width:260px"><option value="">Todas as compras</option>{% for k, (r, c) in STATUS_COMPRA.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ r }}</option>{% endfor %}</select></form></div>
+<div class="card" style="padding:0;overflow-x:auto">
+  {% if lista_compras %}
+  <table class="resp">
+    <thead><tr><th>Nº</th><th>Data</th><th>Fornecedor</th><th>Nota</th><th>Destino</th><th class="valor">Total</th><th>Situação</th></tr></thead>
+    <tbody>{% for p in lista_compras %}<tr>
+      <td data-l="Nº"><a href="/compras/{{ p.numero }}"><b>{{ p.numero_fmt }}</b></a></td>
+      <td data-l="Data">{{ p.data|data }}</td>
+      <td data-l="Fornecedor">{{ p.fornecedor.exibicao if p.fornecedor else '—' }}</td>
+      <td data-l="Nota">{{ ('NF ' ~ p.nf_numero) if p.nf_numero else ('anexada' if p.nf_arquivo else '—') }}</td>
+      <td data-l="Destino">{{ DESTINOS_COMPRA[p.destino] }}{% if p.chamado %}<div class="muted">{{ p.chamado.numero_fmt }}</div>{% endif %}</td>
+      <td data-l="Total" class="valor"><b>{{ p.total|rs }}</b></td>
+      <td data-l="Situação"><span class="selo" style="background:{{ STATUS_COMPRA[p.status][1] }}">{{ STATUS_COMPRA[p.status][0] }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted" style="padding:16px">Nenhuma compra{{ ' com esse filtro' if status }}. <a href="/compras/nova">Registrar compra</a></p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras, itens_editor with context %}
+{% block titulo %}Nova cotação{% endblock %}
+{% block conteudo %}
+{{ abas_compras('cotacoes') }}
+<div class="cab"><div><h1>Nova cotação</h1><div class="muted">Cada fornecedor marcado recebe um e-mail com um link para informar os preços. As respostas aparecem lado a lado.</div></div></div>
+<form class="card" method="post" action="/compras/cotacoes">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="solicitacao" value="{{ s.numero if s else '' }}">
+  <div class="grid3">
+    <div class="campo"><label>Título</label><input name="titulo" maxlength="160" value="{{ ('Material da ' ~ s.numero_fmt) if s else '' }}" placeholder="Ex.: Material da obra do bloco B"></div>
+    <div class="campo"><label>Responder até</label><input type="date" name="prazo" value="{{ prazo.isoformat() }}"></div>
+    <div class="campo"><label>Observação para os fornecedores</label><input name="observacao" maxlength="500" placeholder="Ex.: entrega em Guarulhos"></div>
+  </div>
+  <h2>Itens</h2>
+  {{ itens_editor(s.itens if s else [], produtos, 'cotacao') }}
+  <h2>Fornecedores</h2>
+  {% if fornecedores %}<div class="acoes-orc">{% for f in fornecedores %}<label class="check" style="margin:0 14px 4px 0"><input type="checkbox" name="fornecedores_ids" value="{{ f.id }}" style="width:auto"> {{ f.exibicao }}{% if f.categorias %} <span class="muted">({{ f.categorias }})</span>{% endif %}{% if not f.email %} <span class="muted" style="color:#B07A00">sem e-mail</span>{% endif %}</label>{% endfor %}</div>
+  {% else %}<p class="muted">Nenhum fornecedor cadastrado. <a href="/compras/fornecedores?novo=1#form">Cadastre os fornecedores</a> primeiro.</p>{% endif %}
+  <div class="acoes-orc" style="margin-top:12px"><button class="btn" name="enviar" value="1">Criar e enviar por e-mail</button><button class="btn sec">Só criar</button></div>
+</form>
+{% endblock %}

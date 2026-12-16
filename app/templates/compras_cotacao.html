@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}{{ c.numero_fmt }}{% endblock %}
+{% block conteudo %}
+{{ abas_compras('cotacoes') }}
+<div class="cab"><div><h1>Cotação {{ c.numero_fmt }} — {{ c.titulo }}</h1>
+  <div class="muted">{% if c.prazo %}Responder até {{ c.prazo|data }} · {% endif %}{{ cmp.respostas|length }} de {{ c.fornecedores|length }} responderam{% if c.solicitacao %} · <a href="/compras/solicitacoes/{{ c.solicitacao.numero }}">{{ c.solicitacao.numero_fmt }}</a>{% endif %}
+  {% if c.status == 'encerrada' %} · <b>encerrada</b>{% if compra %} — compra <a href="/compras/{{ compra.numero }}">{{ compra.numero_fmt }}</a>{% endif %}{% elif c.status == 'cancelada' %} · <b>cancelada</b>{% endif %}</div></div>
+  {% if c.status == 'aberta' %}<form method="post" action="/compras/cotacoes/{{ c.numero }}/acao"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec" name="operacao" value="enviar">✉ Enviar aos que faltam</button></form>{% endif %}</div>
+
+<div class="card" style="padding:0;overflow-x:auto">
+<table class="resp comparativo">
+  <thead><tr><th>Item</th><th>Qtd</th>{% for cf in c.fornecedores %}<th class="valor">{{ cf.fornecedor.exibicao }}{% if cmp.melhor and cmp.melhor.id == cf.id %}<div style="font-size:.7rem">★ menor total</div>{% endif %}{% if c.escolhido_id == cf.id %}<div style="font-size:.7rem">✔ escolhido</div>{% endif %}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for it in c.itens %}<tr><td data-l="Item"><b>{{ it.descricao }}</b></td><td data-l="Qtd">{{ ('%g'|format(it.quantidade)).replace('.', ',') }} {{ it.unidade }}</td>
+    {% for cf in c.fornecedores %}{% set v = cf.preco(it.id) %}<td data-l="{{ cf.fornecedor.exibicao }}" class="valor{{ ' melhor-preco' if v is not none and v == cmp.menor[it.id] and cmp.respostas|length > 1 }}">{% if v is not none %}{{ v|rs }}<div class="muted" style="font-size:.75rem">{{ (it.quantidade * v)|round|int|rs }}</div>{% elif cf.respondido_em %}<span class="muted">não cotou</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  <tr><td colspan="2">Frete</td>{% for cf in c.fornecedores %}<td class="valor">{{ cf.frete|rs if cf.respondido_em and cf.frete else ('grátis' if cf.respondido_em else '') }}</td>{% endfor %}</tr>
+  <tr><td colspan="2"><b>Total</b></td>{% for cf in c.fornecedores %}<td class="valor"><b>{{ cf.total(c.itens)|rs if cf.respondido_em else '' }}</b>{% if cf.respondido_em and not cf.completo(c.itens) %}<div class="muted" style="color:#B07A00;font-size:.75rem">incompleto</div>{% endif %}</td>{% endfor %}</tr>
+  <tr><td colspan="2">Entrega · condições</td>{% for cf in c.fornecedores %}<td class="valor" style="white-space:normal;font-size:.85rem">{% if cf.respondido_em %}{{ (cf.prazo_entrega_dias ~ ' dia(s)') if cf.prazo_entrega_dias is not none else '—' }}{% if cf.condicoes %}<div class="muted">{{ cf.condicoes }}</div>{% endif %}{% if cf.observacao %}<div class="muted">“{{ cf.observacao }}”</div>{% endif %}{% endif %}</td>{% endfor %}</tr>
+  <tr><td colspan="2">Situação</td>{% for cf in c.fornecedores %}<td class="valor" style="white-space:normal;font-size:.8rem">
+    {% if cf.respondido_em %}respondeu {{ cf.respondido_em|local }}{% if cf.lancado_por_id %} (lançado por vocês){% endif %}
+    {% elif cf.enviado_em %}e-mail enviado {{ cf.enviado_em|local }}{% else %}<span style="color:#B07A00">{{ cf.erro_envio or 'não enviado' }}</span>{% endif %}
+    {% if c.status == 'aberta' %}<div style="margin-top:4px"><button type="button" class="btn peq sec" onclick="navigator.clipboard && navigator.clipboard.writeText('{{ base }}/cotacao/{{ cf.token }}'); this.textContent = 'Link copiado'">Copiar link</button></div>{% endif %}</td>{% endfor %}</tr>
+  </tbody>
+</table>
+</div>
+
+{% if c.status == 'aberta' %}
+{% if cmp.respostas %}
+<form class="card" method="post" action="/compras/cotacoes/{{ c.numero }}/acao">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="escolher">
+  <h2 style="margin-top:0">Escolher o fornecedor e gerar a compra</h2>
+  <div class="grid3">
+    <div class="campo"><label>Fornecedor</label><select name="cf_id">{% for cf in cmp.respostas %}<option value="{{ cf.id }}" {{ 'selected' if cmp.melhor and cmp.melhor.id == cf.id }}>{{ cf.fornecedor.exibicao }} — {{ cf.total(c.itens)|brl }}{{ ' (menor total)' if cmp.melhor and cmp.melhor.id == cf.id }}</option>{% endfor %}</select></div>
+    <div class="campo" style="grid-column:span 2"><label>Por que esse? <span class="muted">(obrigatório se não for o menor total)</span></label><input name="justificativa" maxlength="300" placeholder="Ex.: entrega no mesmo dia"></div>
+  </div>
+  <button class="btn" onclick="return confirm('Fechar a cotação e gerar a compra com esse fornecedor?')">✔ Escolher e gerar compra</button>
+</form>
+{% endif %}
+<details class="card"><summary><b>Lançar preços recebidos por telefone ou WhatsApp</b></summary>
+  <form method="post" action="/compras/cotacoes/{{ c.numero }}/acao" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="lancar">
+    <div class="campo"><label>Fornecedor</label><select name="cf_id">{% for cf in c.fornecedores %}<option value="{{ cf.id }}">{{ cf.fornecedor.exibicao }}</option>{% endfor %}</select></div>
+    <div class="grid3">{% for it in c.itens %}<div class="campo"><label>{{ it.descricao }} ({{ ('%g'|format(it.quantidade)).replace('.', ',') }} {{ it.unidade }}) — valor unitário</label><input name="preco_{{ it.id }}" inputmode="decimal" placeholder="R$"></div>{% endfor %}
+      <div class="campo"><label>Frete (R$)</label><input name="frete" inputmode="decimal"></div>
+      <div class="campo"><label>Prazo de entrega (dias)</label><input name="prazo_dias" inputmode="numeric"></div>
+      <div class="campo"><label>Condições de pagamento</label><input name="condicoes" maxlength="200"></div></div>
+    <button class="btn sec">Lançar preços</button>
+  </form>
+</details>
+{% if outros %}
+<details class="card"><summary><b>Incluir outro fornecedor</b></summary>
+  <form method="post" action="/compras/cotacoes/{{ c.numero }}/acao" class="acoes-orc" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="incluir">
+    <select name="fornecedor_id" style="max-width:320px">{% for f in outros %}<option value="{{ f.id }}">{{ f.exibicao }}</option>{% endfor %}</select><button class="btn sec">Incluir</button>
+  </form>
+</details>
+{% endif %}
+<form method="post" action="/compras/cotacoes/{{ c.numero }}/acao" onsubmit="return confirm('Cancelar esta cotação?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec peq" name="operacao" value="cancelar">Cancelar cotação</button></form>
+{% elif c.justificativa %}<div class="card"><b>Justificativa da escolha:</b> {{ c.justificativa }}</div>{% endif %}
+{% endblock %}

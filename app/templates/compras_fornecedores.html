@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}Fornecedores{% endblock %}
+{% block conteudo %}
+{{ abas_compras('fornecedores') }}
+<div class="cab"><div><h1>Fornecedores</h1><div class="muted">{{ lista|length }} cadastrado(s). Fornecedor que vem pelo XML de uma nota é cadastrado sozinho.</div></div>
+  <a class="btn" href="/compras/fornecedores?novo=1#form">+ Novo fornecedor</a></div>
+<div class="card"><form method="get" class="acoes-orc"><input name="q" value="{{ q }}" placeholder="Nome, CNPJ ou o que vende" style="flex:1;min-width:220px"><button class="btn sec">Buscar</button></form></div>
+<div class="card" style="padding:0;overflow-x:auto">
+{% if lista %}
+<table class="resp">
+  <thead><tr><th>Fornecedor</th><th>Contato</th><th>Onde</th><th>Vende</th><th></th></tr></thead>
+  <tbody>{% for f in lista %}<tr style="{{ 'opacity:.55' if not f.ativo }}">
+    <td data-l="Fornecedor"><b>{{ f.exibicao }}</b>{% if f.nome_fantasia %}<div class="muted">{{ f.nome }}</div>{% endif %}{% if f.documento %}<div class="muted">{{ f.documento }}</div>{% endif %}</td>
+    <td data-l="Contato">{{ f.contato or '' }}{% if f.email %}<div><a href="mailto:{{ f.email }}">{{ f.email }}</a></div>{% endif %}{% if f.telefone %}<div class="muted">{{ f.telefone }}</div>{% endif %}{% if not f.email %}<div class="muted" style="color:#B07A00">sem e-mail (não recebe cotação)</div>{% endif %}</td>
+    <td data-l="Onde">{{ f.endereco or '—' }}</td>
+    <td data-l="Vende">{{ f.categorias or '' }}</td>
+    <td class="acoes"><a class="btn peq sec" href="?editar={{ f.id }}#form">Editar</a> <a class="btn peq sec" href="/compras/nova?fornecedor={{ f.id }}">Compra</a></td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted" style="padding:16px">Nenhum fornecedor{{ ' encontrado' if q }}.</p>{% endif %}
+</div>
+{% if abrir_form %}{% set e = ed %}
+<form class="card" id="form" method="post" action="/compras/fornecedores/salvar">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="fid" value="{{ e.id if e else '' }}">
+  <h2 style="margin-top:0">{{ 'Editar fornecedor' if e else 'Novo fornecedor' }}</h2>
+  <div class="grid3">
+    <div class="campo"><label>Razão social / nome</label><input name="nome" required maxlength="160" value="{{ e.nome if e else '' }}"></div>
+    <div class="campo"><label>Nome fantasia</label><input name="nome_fantasia" maxlength="160" value="{{ (e.nome_fantasia or '') if e else '' }}"></div>
+    <div class="campo"><label>CNPJ / CPF</label><input name="documento" inputmode="numeric" value="{{ (e.documento or '') if e else '' }}"></div>
+    <div class="campo"><label>Inscrição estadual</label><input name="ie" maxlength="20" value="{{ (e.ie or '') if e else '' }}"></div>
+    <div class="campo"><label>Contato (vendedor)</label><input name="contato" maxlength="120" value="{{ (e.contato or '') if e else '' }}"></div>
+    <div class="campo"><label>E-mail <span class="muted">(recebe as cotações)</span></label><input type="email" name="email" maxlength="160" value="{{ (e.email or '') if e else '' }}"></div>
+    <div class="campo"><label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" value="{{ (e.telefone or '') if e else '' }}"></div>
+    <div class="campo"><label>CEP</label><input name="cep" inputmode="numeric" value="{{ (e.cep or '') if e else '' }}"></div>
+    <div class="campo"><label>Rua</label><input name="logradouro" maxlength="160" value="{{ (e.logradouro or '') if e else '' }}"></div>
+    <div class="campo"><label>Número</label><input name="numero" maxlength="20" value="{{ (e.numero or '') if e else '' }}"></div>
+    <div class="campo"><label>Bairro</label><input name="bairro" maxlength="80" value="{{ (e.bairro or '') if e else '' }}"></div>
+    <div class="campo"><label>Cidade</label><input name="municipio" maxlength="80" value="{{ (e.municipio or '') if e else '' }}"></div>
+    <div class="campo"><label>UF</label><input name="uf" maxlength="2" value="{{ (e.uf or '') if e else '' }}"></div>
+    <div class="campo"><label>O que vende</label><input name="categorias" maxlength="200" value="{{ (e.categorias or '') if e else '' }}" placeholder="Ex.: CFTV, cabos, rede"></div>
+    <div class="campo"><label>Chave Pix</label><input name="pix_chave" maxlength="100" value="{{ (e.pix_chave or '') if e else '' }}"></div>
+  </div>
+  <div class="campo"><label>Observações</label><textarea name="observacoes" rows="2">{{ (e.observacoes or '') if e else '' }}</textarea></div>
+  {% if e %}<label class="check"><input type="checkbox" name="ativo" value="1" style="width:auto" {{ 'checked' if e.ativo }}> ativo</label>{% endif %}
+  <div class="acoes-orc"><button class="btn">Salvar</button><a class="btn sec" href="/compras/fornecedores">Cancelar</a></div>
+</form>
+{% endif %}
+{% endblock %}

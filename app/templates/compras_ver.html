@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}{{ pc.numero_fmt }}{% endblock %}
+{% block conteudo %}
+{{ abas_compras('compras') }}
+<div class="cab"><div><h1>Compra {{ pc.numero_fmt }} <span class="selo" style="background:{{ STATUS_COMPRA[pc.status][1] }};vertical-align:middle">{{ STATUS_COMPRA[pc.status][0] }}</span></h1>
+  <div class="muted">{{ pc.data|data }} · {{ pc.fornecedor.exibicao if pc.fornecedor else '—' }} · {{ DESTINOS_COMPRA[pc.destino] }}{% if pc.chamado %} — <a href="/chamados/{{ pc.chamado.numero }}">{{ pc.chamado.numero_fmt }} ({{ pc.chamado.unidade.nome }})</a>{% endif %}
+  {% if pc.solicitacao %} · <a href="/compras/solicitacoes/{{ pc.solicitacao.numero }}">{{ pc.solicitacao.numero_fmt }}</a>{% endif %}{% if pc.cotacao_id %} · <a href="/compras/cotacoes/{{ pc.cotacao.numero if pc.cotacao else '' }}">cotação</a>{% endif %}</div></div></div>
+
+<div class="card" style="overflow-x:auto">
+<table class="resp">
+  <thead><tr><th>Item</th><th>Qtd</th><th class="valor">Unitário</th><th class="valor">Total</th><th>Recebido</th></tr></thead>
+  <tbody>{% for i in pc.itens %}<tr>
+    <td data-l="Item"><b>{{ i.descricao }}</b>{% if i.codigo_fornecedor %}<div class="muted">cód. {{ i.codigo_fornecedor }}</div>{% endif %}</td>
+    <td data-l="Qtd">{{ ('%g'|format(i.quantidade)).replace('.', ',') }} {{ i.unidade }}</td>
+    <td data-l="Unitário" class="valor">{{ i.valor_unitario|rs }}</td><td data-l="Total" class="valor">{{ i.total|rs }}</td>
+    <td data-l="Recebido">{% set r = i.quantidade_recebida or 0 %}{% if r >= i.quantidade %}<span style="color:#2E7D4F">✔ tudo</span>{% elif r > 0 %}<span style="color:#B07A00">{{ ('%g'|format(r)).replace('.', ',') }} de {{ ('%g'|format(i.quantidade)).replace('.', ',') }}</span>{% else %}<span class="muted">pendente</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+  <tfoot>
+    {% if pc.frete %}<tr><td colspan="3">Frete</td><td class="valor">{{ pc.frete|rs }}</td><td></td></tr>{% endif %}
+    {% if pc.desconto %}<tr><td colspan="3">Desconto</td><td class="valor">− {{ pc.desconto|rs }}</td><td></td></tr>{% endif %}
+    <tr><td colspan="3"><b>Total</b></td><td class="valor"><b>{{ pc.total|rs }}</b></td><td></td></tr>
+  </tfoot>
+</table>
+{% if pc.observacao %}<p class="muted" style="white-space:pre-line">{{ pc.observacao }}</p>{% endif %}
+{% if pc.recebido_em %}<p class="muted">Último recebimento: {{ pc.recebido_em|data }}{% if pc.recebido_por %} por {{ pc.recebido_por.nome }}{% endif %}.</p>{% endif %}
+</div>
+
+{% if pc.status in ('comprada', 'parcial') %}
+<form class="card" id="receber" method="post" action="/compras/{{ pc.numero }}/receber">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 style="margin-top:0">Receber / conferir o que chegou</h2>
+  <p class="muted" style="margin-top:0">{% if pc.destino == 'estoque' %}Entra no estoque.{% elif pc.destino == 'chamado' %}Entra no estoque e já é lançado como peça usada no chamado (o custo vai para o cliente).{% else %}Uso interno: só registra a conferência.{% endif %} O que não chegar fica pendente.</p>
+  <div class="grid3">{% for i in pc.itens if (i.quantidade_recebida or 0) < i.quantidade %}{% set falta = i.quantidade - (i.quantidade_recebida or 0) %}
+    <div class="campo"><label>{{ i.descricao }} <span class="muted">(falta {{ ('%g'|format(falta)).replace('.', ',') }} {{ i.unidade }})</span></label><input name="rec_{{ i.id }}" inputmode="decimal" value="{{ ('%g'|format(falta)).replace('.', ',') }}"></div>{% endfor %}</div>
+  <div class="grid3"><div class="campo"><label>Data</label><input type="date" name="data" value="{{ hoje.isoformat() }}"></div>
+    <div class="campo" style="grid-column:span 2"><label>Observação</label><input name="observacao" maxlength="300" placeholder="Ex.: 1 caixa veio amassada"></div></div>
+  <button class="btn">✔ Confirmar recebimento</button>
+</form>
+{% endif %}
+
+{% if u.papel == 'admin' %}
+<div class="card"><h2 style="margin-top:0">Nota fiscal</h2>
+  {% if pc.nf_numero or pc.nf_arquivo or pc.nf_xml %}
+  <p style="margin-top:0">{% if pc.nf_numero %}NF {{ pc.nf_numero }}{% endif %}{% if pc.nf_data %} de {{ pc.nf_data|data }}{% endif %}{% if pc.nf_chave %}<span class="muted" style="font-size:.8rem"> · chave {{ pc.nf_chave }}</span>{% endif %}</p>
+  <div class="acoes-orc">{% if pc.nf_arquivo %}<a class="btn peq sec" href="/compras/{{ pc.numero }}/nota" target="_blank">Ver nota (PDF/foto)</a>{% endif %}{% if pc.nf_xml %}<a class="btn peq sec" href="/compras/{{ pc.numero }}/nota?xml=1">Baixar XML</a>{% endif %}</div>
+  {% else %}<p class="muted" style="margin-top:0">Nenhuma nota anexada.</p>{% endif %}
+  {% if pc.status != 'cancelada' %}
+  <form method="post" action="/compras/{{ pc.numero }}/acao" enctype="multipart/form-data" class="acoes-orc" style="margin-top:8px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="nota">
+    <input type="file" name="arquivo" accept=".xml,.pdf,image/*" style="max-width:300px"><input name="nf_numero" placeholder="Nº da NF (PDF/foto)" maxlength="20" style="max-width:170px"><button class="btn peq sec">Anexar nota</button>
+  </form>{% endif %}
+</div>
+
+<div class="card"><h2 style="margin-top:0">Pagamento</h2>
+  {% if contas %}
+  <table class="resp"><thead><tr><th>Conta</th><th>Vencimento</th><th class="valor">Valor</th><th>Situação</th></tr></thead>
+    <tbody>{% for c in contas %}<tr><td data-l="Conta"><a href="/financeiro/pagar?editar={{ c.id }}">{{ c.descricao }}</a></td><td data-l="Vencimento">{{ c.vencimento|data }}</td><td data-l="Valor" class="valor">{{ c.valor|rs }}</td><td data-l="Situação">{{ 'Pago' if c.status == 'pago' else 'A pagar' }}</td></tr>{% endfor %}</tbody></table>
+  {% elif pc.status != 'cancelada' %}
+  <form method="post" action="/compras/{{ pc.numero }}/acao" class="grid3"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="operacao" value="pagamento">
+    <div class="campo"><label>Lançar no contas a pagar</label><select name="pagamento"><option value="a_pagar">A pagar</option><option value="pago">Já está pago</option></select></div>
+    <div class="campo"><label>Forma</label><select name="forma"><option value="pix">Pix</option><option value="boleto">Boleto</option><option value="cartao">Cartão</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option></select></div>
+    <div class="campo"><label>Vencimento</label><input type="date" name="vencimento" value="{{ hoje.isoformat() }}"></div>
+    <div><button class="btn sec">Lançar {{ pc.total|rs }}</button></div></form>
+  {% else %}<p class="muted">Compra cancelada.</p>{% endif %}
+</div>
+{% if pc.status in ('comprada',) %}
+<form method="post" action="/compras/{{ pc.numero }}/acao" onsubmit="return confirm('Cancelar esta compra? As contas a pagar em aberto também são canceladas.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sec peq" name="operacao" value="cancelar">Cancelar compra</button></form>
+{% endif %}
+{% endif %}
+{% endblock %}

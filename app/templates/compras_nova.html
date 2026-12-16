@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras, itens_editor with context %}
+{% block titulo %}Registrar compra{% endblock %}
+{% block conteudo %}
+{{ abas_compras('compras') }}
+<div class="cab"><div><h1>Registrar compra</h1><div class="muted">Com o XML da nota, o fornecedor, os itens, os preços e as parcelas vêm preenchidos.</div></div></div>
+{% if not nf %}
+<form class="card" method="post" action="/compras/nova/xml" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="solicitacao" value="{{ s.numero if s else '' }}">
+  <h2 style="margin-top:0">Tem o XML da nota?</h2>
+  <div class="acoes-orc"><input type="file" name="arquivo" accept=".xml,text/xml,application/xml" required style="max-width:340px"><button class="btn sec">Ler XML e preencher</button></div>
+</form>
+{% else %}
+<div class="card" style="border-left:4px solid #2E7D4F">
+  <b>Nota {{ nf.numero }}{% if nf.serie %}/{{ nf.serie }}{% endif %}</b> de {{ nf.emissao|data if nf.emissao else '—' }} — {{ nf.emitente.nome }} ({{ nf.emitente.cnpj }}) · total {{ nf.total|rs }}
+  {% if forn_nf %}<div class="muted">Fornecedor já cadastrado.</div>{% else %}<div class="muted">Fornecedor novo: será cadastrado com os dados da nota.</div>{% endif %}
+  {% if nf.para_outra_empresa %}<div style="color:#B3261E"><b>Atenção:</b> esta nota não foi emitida para o CNPJ da empresa.</div>{% endif %}
+  {% if nf.duplicatas %}<div class="muted">Parcelas: {% for d in nf.duplicatas %}{{ d.vencimento|data }} {{ d.valor|rs }}{{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+</div>
+{% endif %}
+<form class="card" method="post" action="/compras/salvar" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="solicitacao" value="{{ s.numero if s else '' }}"><input type="hidden" name="xml" value="{{ xml }}">
+  {% if s %}<p class="muted" style="margin-top:0">Para a solicitação <a href="/compras/solicitacoes/{{ s.numero }}">{{ s.numero_fmt }}</a> ({{ s.solicitante.nome if s.solicitante else '' }}): {{ s.motivo }}</p>{% endif %}
+  <div class="grid3">
+    <div class="campo"><label>Fornecedor</label><select name="fornecedor_id">
+      <option value="">{{ '— novo, da nota —' if nf and not forn_nf else '— escolha —' }}</option>
+      {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if (forn_nf and forn_nf.id == f.id) or f_fornecedor == f.id }}>{{ f.exibicao }}</option>{% endfor %}</select>
+      <div class="dica"><a href="/compras/fornecedores?novo=1#form">Cadastrar fornecedor</a></div></div>
+    <div class="campo"><label>Data da compra</label><input type="date" name="data" value="{{ (nf.emissao if nf and nf.emissao else hoje).isoformat() }}"></div>
+    <div class="campo"><label>Para onde vai</label><select name="destino" onchange="document.getElementById('campo-ch').style.display = this.value === 'chamado' ? '' : 'none'">
+      {% for k, r in DESTINOS_COMPRA.items() %}<option value="{{ k }}" {{ 'selected' if s and s.destino == k }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="campo" id="campo-ch" style="{{ '' if s and s.destino == 'chamado' else 'display:none' }}"><label>Nº do chamado <span class="muted">(o custo vai para o cliente)</span></label><input name="chamado" inputmode="numeric" value="{{ s.chamado.numero if s and s.chamado else '' }}"></div>
+  </div>
+  <h2>Itens</h2>
+  {% if nf %}{{ itens_editor(nf.itens, produtos, 'compra') }}
+  {% elif s %}{{ itens_editor(itens_sol, produtos, 'compra') }}
+  {% else %}{{ itens_editor([], produtos, 'compra') }}{% endif %}
+  <div class="grid3" style="margin-top:10px">
+    <div class="campo"><label>Frete (R$)</label><input name="frete" inputmode="decimal" value="{{ nf.frete|brl_num if nf and nf.frete else '' }}"></div>
+    <div class="campo"><label>Desconto (R$)</label><input name="desconto" inputmode="decimal" value="{{ nf.desconto|brl_num if nf and nf.desconto else '' }}"></div>
+    {% if not nf %}<div class="campo"><label>Nº da nota <span class="muted">(se tiver)</span></label><input name="nf_numero" maxlength="20"></div>{% endif %}
+  </div>
+  {% if not nf %}<div class="campo"><label>Nota em PDF ou foto <span class="muted">(opcional)</span></label><input type="file" name="arquivo" accept=".pdf,image/*"></div>{% endif %}
+  <h2>Pagamento</h2>
+  <div class="grid3">
+    <div class="campo"><label>Lançar no contas a pagar</label><select name="pagamento">
+      <option value="a_pagar">A pagar{{ ' (parcelas da nota)' if nf and nf.duplicatas }}</option><option value="pago">Já está pago</option><option value="nao">Não lançar agora</option></select></div>
+    <div class="campo"><label>Forma</label><select name="forma"><option value="pix">Pix</option><option value="boleto" {{ 'selected' if nf and nf.duplicatas }}>Boleto</option><option value="cartao">Cartão</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option></select></div>
+    <div class="campo"><label>Vencimento <span class="muted">{{ '(vazio = usa as parcelas da nota)' if nf and nf.duplicatas else '(vazio = hoje)' }}</span></label><input type="date" name="vencimento"></div>
+  </div>
+  <div class="campo"><label>Observação</label><input name="observacao" maxlength="500"></div>
+  <div class="acoes-orc"><button class="btn">Registrar compra</button><a class="btn sec" href="/compras?aba=compras">Cancelar</a></div>
+</form>
+{% endblock %}

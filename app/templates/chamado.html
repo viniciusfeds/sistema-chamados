@@ -287,6 +287,7 @@
 
 {% if u.equipe %}
 <div class="card" id="despesas">
+  {% if u.equipe %}<a class="btn peq sec" style="float:right" href="/compras/solicitacoes/nova?chamado={{ ch.numero }}">🛒 Pedir material</a>{% endif %}
   <h2>Despesas do atendimento{% if despesas %} <span class="muted" style="font-weight:400;font-size:.85rem">· {{ despesas|sum(attribute='valor')|rs }}</span>{% endif %}</h2>
   {% if despesas %}
   <table class="resp">

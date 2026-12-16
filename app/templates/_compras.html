@@ -1,0 +1,60 @@
+{% macro abas_compras(ativa) -%}
+<nav class="abas">
+  <a href="/compras?aba=solicitacoes" class="{{ 'ativa' if ativa == 'solicitacoes' }}">Solicitações{% set n = compras_pendentes(u) %}{% if n %} <b class="badge-alerta" style="position:static">{{ n }}</b>{% endif %}</a>
+  {% if u.papel == 'admin' %}
+  <a href="/compras?aba=cotacoes" class="{{ 'ativa' if ativa == 'cotacoes' }}">Cotações</a>
+  <a href="/compras?aba=compras" class="{{ 'ativa' if ativa == 'compras' }}">Compras</a>
+  <a href="/compras/fornecedores" class="{{ 'ativa' if ativa == 'fornecedores' }}">Fornecedores</a>
+  <a href="/compras/precos" class="{{ 'ativa' if ativa == 'precos' }}">Histórico de preços</a>
+  {% endif %}
+</nav>
+{%- endmacro %}
+
+{# Editor de itens: linhas que crescem. modo: 'solicitacao' (valor estimado + tipo), 'cotacao' (sem valor), 'compra' (valor) #}
+{% macro itens_editor(itens, produtos, modo='compra') -%}
+<div class="itens-compra" data-modo="{{ modo }}">
+  <table class="resp itens-tab">
+    <thead><tr><th style="width:24%">Do catálogo <span class="muted">(opcional)</span></th><th>Descrição</th><th style="width:90px">Qtd</th><th style="width:70px">Un</th>
+      {% if modo != 'cotacao' %}<th style="width:120px">{{ 'Valor unit. estimado' if modo == 'solicitacao' else 'Valor unit.' }}</th>{% endif %}
+      {% if modo == 'solicitacao' %}<th style="width:120px">Tipo</th>{% endif %}<th style="width:40px"></th></tr></thead>
+    <tbody>
+    {% for it in (itens or [{}]) %}
+    <tr class="linha-item">
+      <td data-l="Do catálogo"><select name="catalogo" onchange="itemCatalogo(this)"><option value="">—</option>{% for p in produtos %}<option value="{{ p.id }}" data-desc="{{ p.descricao }}" data-un="{{ p.unidade }}" data-custo="{{ p.custo|brl_num if p.custo else '' }}" {{ 'selected' if it.catalogo_id == p.id }}>{{ p.descricao }}</option>{% endfor %}</select></td>
+      <td data-l="Descrição"><input name="descricao" value="{{ it.descricao or '' }}" maxlength="250" placeholder="Ex.: Cabo UTP Cat6 caixa 305 m">
+        <input type="hidden" name="codigo" value="{{ it.codigo or '' }}"><input type="hidden" name="ncm" value="{{ it.ncm or '' }}">{% if it.codigo %}<div class="muted" style="font-size:.75rem">cód. fornecedor {{ it.codigo }}{% if it.ncm %} · NCM {{ it.ncm }}{% endif %}</div>{% endif %}</td>
+      <td data-l="Qtd"><input name="quantidade" inputmode="decimal" value="{{ ('%g'|format(it.quantidade)).replace('.', ',') if it.quantidade else '1' }}"></td>
+      <td data-l="Un"><input name="unidade" value="{{ it.unidade or 'UN' }}" maxlength="6"></td>
+      {% if modo != 'cotacao' %}<td data-l="Valor"><input name="valor" inputmode="decimal" value="{{ it.valor|brl_num if it.valor is not none and it.valor != '' else '' }}" placeholder="R$"></td>{% endif %}
+      {% if modo == 'solicitacao' %}<td data-l="Tipo"><select name="tipo"><option value="material">Material</option><option value="ferramenta" {{ 'selected' if it.tipo == 'ferramenta' }}>Ferramenta</option></select></td>{% endif %}
+      <td><button type="button" class="btn peq sec" onclick="tirarItem(this)" aria-label="Remover item">✕</button></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <button type="button" class="btn peq sec" style="margin-top:6px" onclick="maisItem(this)">+ Item</button>
+</div>
+<script>
+function maisItem(b) {
+  var tb = b.closest('.itens-compra').querySelector('tbody'), modelo = tb.querySelector('tr');
+  var n = modelo.cloneNode(true);
+  n.querySelectorAll('input').forEach(function (i) { i.value = i.name === 'quantidade' ? '1' : (i.name === 'unidade' ? 'UN' : ''); });
+  n.querySelectorAll('select').forEach(function (s) { s.selectedIndex = 0; });
+  n.querySelectorAll('.muted').forEach(function (m) { m.remove(); });
+  tb.appendChild(n); n.querySelector('input[name=descricao]').focus();
+}
+function tirarItem(b) {
+  var tb = b.closest('tbody');
+  if (tb.querySelectorAll('tr').length > 1) b.closest('tr').remove();
+  else b.closest('tr').querySelectorAll('input[name=descricao],input[name=valor]').forEach(function (i) { i.value = ''; });
+}
+function itemCatalogo(s) {
+  var o = s.options[s.selectedIndex], tr = s.closest('tr');
+  if (!o.value) return;
+  tr.querySelector('input[name=descricao]').value = o.dataset.desc;
+  tr.querySelector('input[name=unidade]').value = o.dataset.un || 'UN';
+  var v = tr.querySelector('input[name=valor]');
+  if (v && !v.value && o.dataset.custo) v.value = o.dataset.custo;
+}
+</script>
+{%- endmacro %}
