@@ -1,5 +1,19 @@
 # Histórico de versões
 
+## 1.47.0 — 2026-12-16
+- **Notas da SEFAZ** (Compras → Notas da SEFAZ): o Nexus busca na SEFAZ, com o certificado A1, **todas as NF-e
+  emitidas contra o CNPJ da empresa** — inclusive as que o fornecedor não mandou por e-mail. Consulta sozinho a cada
+  hora (Distribuição de DF-e do Ambiente Nacional, a partir do último NSU) e avisa a equipe por e-mail quando chega
+  nota nova; contador no menu
+- **Ciência automática**: para notas que chegam só com o resumo, envia a “Ciência da operação” e baixa o XML completo
+- **Lançar compra** direto da nota: abre a compra preenchida pelo XML (fornecedor, itens, frete, parcelas) e marca a
+  nota como lançada. A mesma nota não é lançada duas vezes (também vale para XML enviado à mão)
+- **Manifestação do destinatário**: confirmar operação, “desconheço esta nota” e “operação não realizada” (com
+  motivo), registradas na SEFAZ. Notas canceladas pelo fornecedor aparecem marcadas. Botão **Ignorar** para notas que
+  não são compra (remessa, comodato)
+- Respeita a regra da SEFAZ de 1 hora entre consultas (evita o bloqueio 656)
+- Configurações → Compras: ligar a busca (Produção/Homologação) e a ciência automática
+
 ## 1.46.0 — 2026-12-16
 - **Módulo de compras** (menu Compras), do pedido do técnico até o material chegar:
   - **Pedir material**: o técnico pede material ou ferramenta (itens, quantidade, valor estimado, motivo, urgente,

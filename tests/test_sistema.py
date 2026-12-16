@@ -4467,3 +4467,120 @@ def test_compras_solicitacao_cotacao_compra_e_recebimento(monkeypatch):
     pg = adm.get("/compras?aba=compras").text
     assert "PC-" in pg and "Casa Verde Eletronicos" in pg and "Recebida" in pg
     assert "SC-" in tec.get("/compras").text and "Fornecedores" not in tec.get("/compras").text.split("<main")[-1]
+
+
+def test_notas_da_sefaz_distribuicao_manifestacao_e_lancamento(monkeypatch):
+    import base64 as b64
+    import gzip as gz
+    from app import certificado, config, nfe_dist
+    from app.models import Compra, DistDFeControle, NotaRecebida
+    certificado.salvar(_gerar_pfx(), "1234", "empresa.pfx")
+    monkeypatch.setattr(config, "EMPRESA_CNPJ", "32402010000140")
+    monkeypatch.setattr(config, "NFE_DIST_CIENCIA", True)
+    adm = entrar("admin@t.com")
+    monkeypatch.setattr(config, "NFE_DIST", "desligado")
+    assert "A busca está desligada" in adm.get("/compras/notas-sefaz").text
+    monkeypatch.setattr(config, "NFE_DIST", "producao")
+
+    ch1 = "35261299888777000166550010000077711000077712"      # compra: vai ser lançada
+    ch2 = "35261255444333000122550010000000051000000058"      # nota que ninguém conhece
+    proc = _XML_COMPRA.replace("NFe35261211222333000144550010000045671000045678", "NFe" + ch1) \
+        .replace("<nNF>4567</nNF>", "<nNF>7771</nNF>").replace("11222333000144", "99888777000166") \
+        .replace("Distribuidora Casa Verde Ltda", "Atacado Norte Ltda").replace("Casa Verde Eletronicos", "Atacado Norte")
+
+    def doc(nsu, schema, xml):
+        return f'<docZip NSU="{nsu}" schema="{schema}">{b64.b64encode(gz.compress(xml.encode())).decode()}</docZip>'
+
+    def res(ch, nome, valor):
+        return (f'<resNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><chNFe>{ch}</chNFe><CNPJ>{ch[6:20]}</CNPJ>'
+                f'<xNome>{nome}</xNome><IE>1</IE><dhEmi>2026-12-14T09:00:00-03:00</dhEmi><tpNF>1</tpNF><vNF>{valor}</vNF>'
+                f'<digVal>x</digVal><dhRecbto>2026-12-14T09:01:00-03:00</dhRecbto><nProt>1</nProt><cSitNFe>1</cSitNFe></resNFe>')
+
+    def ret(cstat, motivo, docs="", ult="000000000000002", mx="000000000000002"):
+        return (f'<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDistDFeInteresseResponse '
+                f'xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeDistribuicaoDFe"><nfeDistDFeInteresseResult>'
+                f'<retDistDFeInt xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><tpAmb>1</tpAmb><cStat>{cstat}</cStat>'
+                f'<xMotivo>{motivo}</xMotivo><ultNSU>{ult}</ultNSU><maxNSU>{mx}</maxNSU>'
+                + (f"<loteDistDFeInt>{docs}</loteDistDFeInt>" if docs else "")
+                + '</retDistDFeInt></nfeDistDFeInteresseResult></nfeDistDFeInteresseResponse></soap:Body></soap:Envelope>').encode()
+
+    pedidos, eventos = [], []
+
+    def post(url, acao, env, timeout=60):
+        pedidos.append((url, env))
+        if "NFeRecepcaoEvento4" in url:
+            assert "<cOrgao>91</cOrgao>" in env and "<Signature" in env
+            tipo = re.search(r"<tpEvento>(\d+)</tpEvento>", env).group(1)
+            eventos.append(tipo)
+            return ('<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeResultMsg '
+                    'xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4"><retEnvEvento '
+                    'xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><cStat>128</cStat><retEvento versao="1.00">'
+                    '<infEvento><cStat>135</cStat><xMotivo>Evento registrado e vinculado a NF-e</xMotivo></infEvento>'
+                    '</retEvento></retEnvEvento></nfeResultMsg></soap:Body></soap:Envelope>').encode()
+        assert "www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe" in url and "<CNPJ>32402010000140</CNPJ>" in env
+        if "<distNSU>" in env:
+            if "<ultNSU>000000000000000</ultNSU>" in env:
+                return ret("138", "Documento(s) localizado(s)",
+                           doc("000000000000001", "resNFe_v1.01.xsd", res(ch1, "Atacado Norte Ltda", "1300.00"))
+                           + doc("000000000000002", "resNFe_v1.01.xsd", res(ch2, "Empresa Estranha SA", "9999.00")))
+            return ret("137", "Nenhum documento localizado")
+        if ch1 in env:
+            return ret("138", "Documento localizado", doc("000000000000003", "procNFe_v4.00.xsd", proc))
+        return ret("137", "Nenhum documento localizado")
+
+    monkeypatch.setattr(nfe_dist, "_post", post)
+    pg = adm.get("/compras/notas-sefaz").text
+    assert "ainda não consultou" in pg
+    r = adm.post("/compras/notas-sefaz/buscar", data={"csrf": _csrf(pg)})
+    assert "2 nota(s) nova(s). Ciência dada em 2. 1 XML(s) completo(s) baixado(s)." in r.text
+    assert eventos == ["210210", "210210"]
+    assert "Lançar compra" in r.text and "Atacado Norte Ltda" in r.text and "Empresa Estranha SA" in r.text
+    with SessionLocal() as db:
+        n1 = db.scalar(select(NotaRecebida).where(NotaRecebida.chave == ch1))
+        n2 = db.scalar(select(NotaRecebida).where(NotaRecebida.chave == ch2))
+        assert n1.status == "completa" and n1.xml and n1.valor == 130000 and n1.manifestacao == "ciencia"
+        assert n2.status == "resumo" and n2.valor == 999900 and n2.erro == "XML ainda não liberado pela SEFAZ."
+        n1id, n2id = n1.id, n2.id
+        c = db.scalar(select(DistDFeControle))
+        assert c.ult_nsu == "000000000000002" and c.proxima
+    # consultar de novo antes de 1 hora não chama a distribuição (evita o bloqueio 656)
+    n_antes = sum(1 for u_, e in pedidos if "<distNSU>" in e)
+    r = adm.post("/compras/notas-sefaz/buscar", data={"csrf": _csrf(pg)})
+    assert "A SEFAZ só aceita uma nova consulta às" in r.text
+    assert sum(1 for u_, e in pedidos if "<distNSU>" in e) == n_antes
+    with SessionLocal() as db:
+        assert nfe_dist.processar(db) is None
+    # desconhecer a nota estranha
+    r = adm.post(f"/compras/notas-sefaz/{n2id}", data={"csrf": _csrf(pg), "operacao": "nao_realizada", "justificativa": "curta"})
+    assert "pelo menos 15 caracteres" in r.text
+    r = adm.post(f"/compras/notas-sefaz/{n2id}", data={"csrf": _csrf(pg), "operacao": "desconhecida"})
+    assert "Desconhecimento da operação registrada na SEFAZ" in r.text and eventos[-1] == "210220"
+    # lançar a compra a partir da nota: XML preenchido, fornecedor novo, nota fica lançada
+    r = adm.post(f"/compras/notas-sefaz/{n1id}", data={"csrf": _csrf(pg), "operacao": "lancar"})
+    assert "Nota 7771/1" in r.text and "Fornecedor novo" in r.text
+    xml_tok = re.search(r'name="xml" value="(\w+)"', r.text).group(1)
+    dados = {"csrf": _csrf(r.text), "xml": xml_tok, "fornecedor_id": "", "data": "2026-12-14", "destino": "estoque",
+             "descricao": ["Cabo UTP Cat6 305m", "Conector RJ45 Cat6"], "quantidade": ["2", "100"], "unidade": ["CX", "PC"],
+             "valor": ["600,00", "0,80"], "catalogo": ["", ""], "codigo": ["CB6", "RJ45"], "ncm": ["", ""], "frete": "20,00",
+             "pagamento": "nao"}
+    r = adm.post("/compras/salvar", data=dados)
+    assert "registrada: R$ 1.300,00" in r.text
+    with SessionLocal() as db:
+        n1 = db.get(NotaRecebida, n1id)
+        assert n1.status == "lancada" and n1.compra.nf_chave == ch1
+    # a mesma nota de novo: avisa e não duplica
+    r = adm.post(f"/compras/notas-sefaz/{n1id}", data={"csrf": _csrf(pg), "operacao": "reabrir"})
+    r = adm.post(f"/compras/notas-sefaz/{n1id}", data={"csrf": _csrf(pg), "operacao": "lancar"})
+    assert "Esta nota já foi lançada" in r.text
+    xml_tok = re.search(r'name="xml" value="(\w+)"', r.text).group(1)
+    r = adm.post("/compras/salvar", data={**dados, "xml": xml_tok})
+    assert "já foi lançada na compra" in r.text
+    with SessionLocal() as db:
+        assert len(db.scalars(select(Compra).where(Compra.nf_chave == ch1)).all()) == 1
+    # confirmar a operação depois de lançada
+    with SessionLocal() as db:
+        db.get(NotaRecebida, n1id).status = "lancada"; db.commit()
+    r = adm.post(f"/compras/notas-sefaz/{n1id}", data={"csrf": _csrf(pg), "operacao": "confirmada"})
+    assert "Operação confirmada registrada" in r.text and eventos[-1] == "210200"
+    assert adm.get(f"/compras/notas-sefaz/{n1id}/xml").text.startswith("<?xml")
+    certificado.remover() if hasattr(certificado, "remover") else None

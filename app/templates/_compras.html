@@ -4,6 +4,7 @@
   {% if u.papel == 'admin' %}
   <a href="/compras?aba=cotacoes" class="{{ 'ativa' if ativa == 'cotacoes' }}">Cotações</a>
   <a href="/compras?aba=compras" class="{{ 'ativa' if ativa == 'compras' }}">Compras</a>
+  <a href="/compras/notas-sefaz" class="{{ 'ativa' if ativa == 'notas' }}">Notas da SEFAZ{% set nn = notas_sefaz_pendentes(u) %}{% if nn %} <b class="badge-alerta" style="position:static">{{ nn }}</b>{% endif %}</a>
   <a href="/compras/fornecedores" class="{{ 'ativa' if ativa == 'fornecedores' }}">Fornecedores</a>
   <a href="/compras/precos" class="{{ 'ativa' if ativa == 'precos' }}">Histórico de preços</a>
   {% endif %}

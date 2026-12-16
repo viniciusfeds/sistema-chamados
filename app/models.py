@@ -1888,3 +1888,51 @@ class ItemCompra(Base):
     @property
     def total(self):
         return round(self.quantidade * self.valor_unitario)
+
+
+# ------------------------------------------------------------------ NF-e de compra baixadas da SEFAZ (Distribuição DF-e)
+STATUS_NOTA_RECEBIDA = {"resumo": ("Só o resumo", "#B07A00"), "completa": ("A lançar", "#1F5FA8"),
+                        "lancada": ("Lançada", "#2E7D4F"), "ignorada": ("Ignorada", "#8A94A3"),
+                        "desconhecida": ("Desconhecida", "#B3261E"), "nao_realizada": ("Operação não realizada", "#B3261E")}
+MANIFESTACOES = {"ciencia": "Ciência da operação", "confirmada": "Operação confirmada",
+                 "desconhecida": "Desconhecimento da operação", "nao_realizada": "Operação não realizada"}
+
+
+class NotaRecebida(Base):
+    """NF-e emitida contra o CNPJ da empresa, achada na SEFAZ (Ambiente Nacional)."""
+    __tablename__ = "notas_recebidas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(44), unique=True, index=True)
+    nsu: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    numero: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    emitente_doc: Mapped[str | None] = mapped_column(String(14), nullable=True, index=True)
+    emitente_nome: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    emitente_ie: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    emissao: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    valor: Mapped[int] = mapped_column(Integer, default=0)
+    tipo_nf: Mapped[str | None] = mapped_column(String(1), nullable=True)          # 0 entrada (devolução etc.) / 1 saída
+    situacao: Mapped[str] = mapped_column(String(12), default="autorizada")       # autorizada / denegada / cancelada
+    status: Mapped[str] = mapped_column(String(14), default="resumo", index=True)
+    manifestacao: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    manifestado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    justificativa: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    xml: Mapped[str | None] = mapped_column(Text, nullable=True)
+    erro: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    tentativas_xml: Mapped[int] = mapped_column(Integer, default=0)
+    compra_id: Mapped[int | None] = mapped_column(ForeignKey("compras.id", ondelete="SET NULL"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    compra = relationship("Compra")
+
+
+class DistDFeControle(Base):
+    """Onde parou a consulta à SEFAZ (último NSU) e quando pode consultar de novo (regra de consumo indevido)."""
+    __tablename__ = "nfe_dist_controle"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ambiente: Mapped[str] = mapped_column(String(12), unique=True)
+    cnpj: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    ult_nsu: Mapped[str] = mapped_column(String(15), default="000000000000000")
+    max_nsu: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    proxima: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ultima: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resultado: Mapped[str | None] = mapped_column(String(300), nullable=True)

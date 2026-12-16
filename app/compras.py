@@ -437,6 +437,9 @@ def cancelar(db, p):
             raise ErroCompra("Esta compra já tem pagamento feito: estorne no contas a pagar antes.")
         c.status = "cancelado"
     p.status = "cancelada"
+    from .models import NotaRecebida
+    for nr in db.scalars(select(NotaRecebida).where(NotaRecebida.compra_id == p.id)).all():
+        nr.compra_id, nr.status = None, "completa" if nr.xml else "resumo"
     if p.solicitacao and p.solicitacao.status == "comprada":
         p.solicitacao.status = "aprovada"
     db.commit()

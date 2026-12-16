@@ -14,6 +14,7 @@
 <div class="card" style="border-left:4px solid #2E7D4F">
   <b>Nota {{ nf.numero }}{% if nf.serie %}/{{ nf.serie }}{% endif %}</b> de {{ nf.emissao|data if nf.emissao else '—' }} — {{ nf.emitente.nome }} ({{ nf.emitente.cnpj }}) · total {{ nf.total|rs }}
   {% if forn_nf %}<div class="muted">Fornecedor já cadastrado.</div>{% else %}<div class="muted">Fornecedor novo: será cadastrado com os dados da nota.</div>{% endif %}
+  {% if ja %}<div style="color:#B3261E"><b>Esta nota já foi lançada</b> na compra <a href="/compras/{{ ja.numero }}">{{ ja.numero_fmt }}</a>.</div>{% endif %}
   {% if nf.para_outra_empresa %}<div style="color:#B3261E"><b>Atenção:</b> esta nota não foi emitida para o CNPJ da empresa.</div>{% endif %}
   {% if nf.duplicatas %}<div class="muted">Parcelas: {% for d in nf.duplicatas %}{{ d.vencimento|data }} {{ d.valor|rs }}{{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
 </div>

@@ -144,6 +144,12 @@ def _laco(parar: threading.Event):
                     rotas_nfse.enviar_pendentes(db)
             except Exception as e:  # noqa: BLE001
                 log.warning("Falha ao enviar NFS-e pendentes: %s", e)
+            try:                                # NF-e de compra emitidas contra o CNPJ (SEFAZ, 1x por hora)
+                from . import nfe_dist
+                with SessionLocal() as db:
+                    nfe_dist.processar(db)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Falha ao buscar notas na SEFAZ: %s", e)
             try:                                # chamados em validação sem resposta do solicitante
                 from . import validacao
                 with SessionLocal() as db:

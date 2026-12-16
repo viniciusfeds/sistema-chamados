@@ -243,6 +243,13 @@ SECOES = [
               "Acima disso a solicitação espera a sua aprovação. 0 = tudo precisa de aprovação. O valor é o estimado "
               "pelo técnico; sem estimativa, precisa de aprovação.", minimo=0, maximo=100000),
         Campo("COMPRAS_PRAZO_COTACAO", "Prazo padrão para o fornecedor responder a cotação (dias)", "int", minimo=1, maximo=30),
+        Campo("NFE_DIST", "Buscar na SEFAZ as notas emitidas contra o CNPJ da empresa", "escolha",
+              "Usa o certificado A1. O Nexus consulta o Ambiente Nacional a cada hora e as notas aparecem em "
+              "Compras → Notas da SEFAZ. Use Produção para as notas reais.",
+              opcoes={"desligado": "Desligado", "producao": "Produção (notas reais)", "homologacao": "Homologação (testes)"}),
+        Campo("NFE_DIST_CIENCIA", "Dar “Ciência da operação” sozinho para baixar o XML completo", "bool",
+              "Sem a ciência, a SEFAZ entrega só o resumo (fornecedor, valor, data). A ciência só diz que a empresa "
+              "sabe da nota; não confirma a compra."),
     ]),
     ("pagarinter", "Contas a pagar pelo Inter",
      "Pagar boletos e Pix copia e cola direto de Financeiro → Contas a pagar. A integração do Inter precisa das "

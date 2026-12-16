@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_compras.html" import abas_compras with context %}
+{% block titulo %}Notas da SEFAZ{% endblock %}
+{% block conteudo %}
+{{ abas_compras('notas') }}
+<div class="cab"><div><h1>Notas da SEFAZ</h1>
+  <div class="muted">Todas as NF-e emitidas contra o CNPJ da empresa, buscadas na SEFAZ com o certificado A1 — inclusive as que o fornecedor não mandou.</div></div>
+  {% if ligado %}<form method="post" action="/compras/notas-sefaz/buscar"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">⟳ Buscar agora</button></form>{% endif %}</div>
+
+{% if not ligado %}
+<div class="card" style="border-left:4px solid #B07A00"><b>A busca está desligada.</b> Ligue em <a href="/admin/configuracoes#compras">Configurações → Compras</a> (“Buscar na SEFAZ as notas emitidas contra o CNPJ”, em Produção).{% if not tem_cert %} Também é preciso enviar o certificado A1.{% endif %}</div>
+{% else %}
+<div class="card muted" style="font-size:.9rem">
+  {{ 'Produção' if amb == 'producao' else 'Homologação (testes)' }} ·
+  {% if ctrl and ctrl.ultima %}última consulta {{ ctrl.ultima|local }} — {{ ctrl.resultado }}{% if ctrl.proxima %} · próxima depois de {{ ctrl.proxima|local }}{% endif %}{% else %}ainda não consultou{% endif %}
+  {% if not tem_cert %}<div style="color:#B3261E">Falta o certificado A1 em Configurações.</div>{% endif %}
+  <div>O Nexus consulta sozinho a cada hora (a SEFAZ não deixa consultar mais que isso).{% if config.NFE_DIST_CIENCIA %} A “Ciência da operação” é dada sozinha para liberar o XML completo.{% endif %}</div>
+</div>
+{% endif %}
+
+<div class="card"><form method="get" class="acoes-orc">
+  <select name="status" onchange="this.form.submit()" style="max-width:260px">
+    <option value="pendentes" {{ 'selected' if status == 'pendentes' }}>A lançar</option>
+    {% for k, (r, c) in STATUS_NOTA_RECEBIDA.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ r }}</option>{% endfor %}
+    <option value="canceladas" {{ 'selected' if status == 'canceladas' }}>Canceladas pelo fornecedor</option>
+    <option value="todas" {{ 'selected' if status == 'todas' }}>Todas</option>
+  </select></form></div>
+
+<div class="card" style="padding:0;overflow-x:auto">
+{% if notas %}
+<table class="resp">
+  <thead><tr><th>Emissão</th><th>Fornecedor</th><th>NF</th><th class="valor">Valor</th><th>Situação</th><th></th></tr></thead>
+  <tbody>{% for n in notas %}<tr>
+    <td data-l="Emissão">{{ n.emissao|data if n.emissao else '—' }}</td>
+    <td data-l="Fornecedor"><b>{{ n.emitente_nome or '—' }}</b><div class="muted" style="font-size:.8rem">{{ n.emitente_doc or '' }}</div></td>
+    <td data-l="NF">{{ n.numero or '' }}<div class="muted" style="font-size:.7rem;word-break:break-all">{{ n.chave }}</div></td>
+    <td data-l="Valor" class="valor"><b>{{ n.valor|rs }}</b></td>
+    <td data-l="Situação"><span class="selo" style="background:{{ STATUS_NOTA_RECEBIDA[n.status][1] }}">{{ STATUS_NOTA_RECEBIDA[n.status][0] }}</span>
+      {% if n.situacao != 'autorizada' %}<span class="selo" style="background:#B3261E">{{ n.situacao }} pelo emitente</span>{% endif %}
+      {% if n.manifestacao %}<div class="muted" style="font-size:.75rem">{{ MANIFESTACOES[n.manifestacao] }}</div>{% endif %}
+      {% if n.compra %}<div><a href="/compras/{{ n.compra.numero }}">{{ n.compra.numero_fmt }}</a></div>{% endif %}
+      {% if n.erro and n.status in ('resumo', 'completa') %}<div class="muted" style="font-size:.75rem;color:#B07A00">{{ n.erro }}</div>{% endif %}</td>
+    <td class="acoes" style="white-space:normal">
+      <form method="post" action="/compras/notas-sefaz/{{ n.id }}" class="acoes-orc" style="gap:4px">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if n.status == 'completa' and n.situacao == 'autorizada' %}<button class="btn peq" name="operacao" value="lancar">Lançar compra</button>{% endif %}
+        {% if n.status == 'resumo' and not n.manifestacao %}<button class="btn peq sec" name="operacao" value="ciencia">Dar ciência e baixar XML</button>{% endif %}
+        {% if n.status == 'resumo' and n.manifestacao %}<button class="btn peq sec" name="operacao" value="baixar">Baixar XML</button>{% endif %}
+        {% if n.xml %}<a class="btn peq sec" href="/compras/notas-sefaz/{{ n.id }}/xml">XML</a>{% endif %}
+        {% if n.status == 'lancada' and n.manifestacao in (none, 'ciencia') %}<button class="btn peq sec" name="operacao" value="confirmada" title="Confirma na SEFAZ que a compra aconteceu">Confirmar operação</button>{% endif %}
+        {% if n.status in ('resumo', 'completa') %}<button class="btn peq sec" name="operacao" value="ignorar" title="Não é compra para lançar (ex.: remessa, comodato)">Ignorar</button>{% endif %}
+        {% if n.status == 'ignorada' %}<button class="btn peq sec" name="operacao" value="reabrir">Voltar para lançar</button>{% endif %}
+      </form>
+      {% if n.status in ('resumo', 'completa', 'ignorada') and n.manifestacao in (none, 'ciencia') %}
+      <details style="margin-top:4px"><summary class="muted" style="font-size:.8rem">Não reconheço esta nota…</summary>
+        <form method="post" action="/compras/notas-sefaz/{{ n.id }}" style="margin-top:6px">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn peq perigo" name="operacao" value="desconhecida" onclick="return confirm('Registrar na SEFAZ que a empresa DESCONHECE esta nota? Não dá para desfazer.')">Desconheço esta nota</button>
+          <div class="campo" style="margin-top:6px"><input name="justificativa" maxlength="255" placeholder="Ou: por que a operação não foi realizada (mín. 15 letras)"></div>
+          <button class="btn peq sec" name="operacao" value="nao_realizada" onclick="return confirm('Registrar na SEFAZ que a operação não foi realizada?')">Operação não realizada</button>
+        </form></details>
+      {% endif %}
+    </td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted" style="padding:16px">Nenhuma nota {{ 'a lançar' if status == 'pendentes' else 'nesse filtro' }}.</p>{% endif %}
+</div>
+{% endblock %}

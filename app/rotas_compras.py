@@ -349,7 +349,8 @@ async def cotacao_publica_responder(request: Request, token: str, db: Session = 
 
 # ================================================================== compras
 @app.get("/compras/nova", response_class=HTMLResponse)
-def compra_nova(request: Request, solicitacao: str = "", xml: str = "", fornecedor: str = "", u: Usuario = Depends(so_admin),
+def compra_nova(request: Request, solicitacao: str = "", xml: str = "", fornecedor: str = "", nota: str = "",
+                u: Usuario = Depends(so_admin),
                 db: Session = Depends(get_db)):
     s = db.scalar(select(SolicitacaoCompra).where(SolicitacaoCompra.numero == _int(solicitacao))) if _int(solicitacao) else None
     nf, forn_nf = None, None
@@ -361,7 +362,8 @@ def compra_nova(request: Request, solicitacao: str = "", xml: str = "", forneced
             it["catalogo_id"] = compras.sugerir_catalogo(db, forn_nf.id if forn_nf else None, it["codigo"], it["descricao"])
     itens_sol = [{"descricao": i.descricao, "quantidade": i.quantidade, "unidade": i.unidade, "valor": i.valor_estimado,
                   "catalogo_id": i.catalogo_id} for i in s.itens] if s else []
-    return render(request, "compras_nova.html", u=u, s=s, nf=nf, itens_sol=itens_sol, xml=xml if nf else "", forn_nf=forn_nf,
+    ja = _compra_da_chave(db, nf["chave"]) if nf else None
+    return render(request, "compras_nova.html", u=u, s=s, nf=nf, itens_sol=itens_sol, ja=ja, nota=_int(nota) or "", xml=xml if nf else "", forn_nf=forn_nf,
                   fornecedores=_fornecedores(db), produtos=_produtos(db), hoje=_hoje(), f_fornecedor=_int(fornecedor))
 
 
@@ -398,6 +400,8 @@ async def compra_salvar(request: Request, u: Usuario = Depends(so_admin), db: Se
             dados = (PASTA_XML / f"{xml}.xml").read_bytes()
             nf = compras.ler_nfe(dados)
             nf["_xml"] = dados.decode("utf-8", "replace")
+        if nf and _compra_da_chave(db, nf["chave"]):
+            raise compras.ErroCompra(f"Esta nota já foi lançada na compra {_compra_da_chave(db, nf['chave']).numero_fmt}.")
         fo = db.get(Fornecedor, _int(g("fornecedor_id")) or 0)
         if not fo and nf:
             fo = compras.achar_ou_criar_fornecedor(db, nf["emitente"])
@@ -426,9 +430,19 @@ async def compra_salvar(request: Request, u: Usuario = Depends(so_admin), db: Se
         return voltar(volta)
     if xml:
         (PASTA_XML / f"{xml}.xml").unlink(missing_ok=True)
+    if p.nf_chave:                                   # nota que veio da SEFAZ: marca como lançada
+        from .models import NotaRecebida
+        nr = db.scalar(select(NotaRecebida).where(NotaRecebida.chave == p.nf_chave))
+        if nr:
+            nr.compra_id, nr.status = p.id, "lancada"
+            db.commit()
     flash(request, f"Compra {p.numero_fmt} registrada: {brl(p.total)}." + (
         " Quando o material chegar, confira em “Receber”." if p.status == "comprada" else ""))
     return voltar(f"/compras/{p.numero}")
+
+
+def _compra_da_chave(db, chave):
+    return db.scalar(select(Compra).where(Compra.nf_chave == chave, Compra.status != "cancelada")) if chave else None
 
 
 def _compra(db, numero_pc) -> Compra:
@@ -436,6 +450,114 @@ def _compra(db, numero_pc) -> Compra:
     if not p:
         raise HTTPException(404, "Compra não encontrada.")
     return p
+
+
+# ================================================================== notas da SEFAZ (Distribuição DF-e)
+from . import nfe_dist  # noqa: E402
+from .models import MANIFESTACOES, STATUS_NOTA_RECEBIDA, DistDFeControle, NotaRecebida  # noqa: E402
+from .nfe import ErroNfe  # noqa: E402
+
+tpl.env.globals.update(STATUS_NOTA_RECEBIDA=STATUS_NOTA_RECEBIDA, MANIFESTACOES=MANIFESTACOES,
+                       notas_sefaz_pendentes=lambda u=None: _notas_pendentes(u))
+
+
+def _notas_pendentes(u=None) -> int:
+    if not u or u.papel != "admin" or not nfe_dist.ligado():
+        return 0
+    from .db import SessionLocal
+    try:
+        with SessionLocal() as db:
+            return len(db.scalars(select(NotaRecebida.id).where(NotaRecebida.status.in_(("resumo", "completa")),
+                                                                 NotaRecebida.situacao == "autorizada")).all())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+@app.get("/compras/notas-sefaz", response_class=HTMLResponse)
+def notas_sefaz(request: Request, status: str = "pendentes", u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    st = select(NotaRecebida).order_by(NotaRecebida.emissao.desc().nulls_last(), NotaRecebida.id.desc()).limit(300)
+    if status == "pendentes":
+        st = st.where(NotaRecebida.status.in_(("resumo", "completa")))
+    elif status in STATUS_NOTA_RECEBIDA:
+        st = st.where(NotaRecebida.status == status)
+    elif status == "canceladas":
+        st = st.where(NotaRecebida.situacao == "cancelada")
+    ctrl = db.scalar(select(DistDFeControle).where(DistDFeControle.ambiente == nfe_dist.ambiente()))
+    from . import certificado
+    return render(request, "compras_notas_sefaz.html", u=u, notas=db.scalars(st).all(), status=status, ctrl=ctrl,
+                  ligado=nfe_dist.ligado(), amb=nfe_dist.ambiente(), tem_cert=bool(certificado.bruto()))
+
+
+def _nr(db, nid) -> NotaRecebida:
+    n = db.get(NotaRecebida, nid)
+    if not n:
+        raise HTTPException(404, "Nota não encontrada.")
+    return n
+
+
+@app.post("/compras/notas-sefaz/buscar", dependencies=[Depends(checar_csrf)])
+def notas_sefaz_buscar(request: Request, u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    try:
+        r = nfe_dist.buscar(db)
+        partes = [r["msg"]] if r["msg"] else [f"{r['novas']} nota(s) nova(s)." if r["novas"] else "Nenhuma nota nova na SEFAZ."]
+        if r["ciencia"]:
+            partes.append(f"Ciência dada em {r['ciencia']}.")
+        if r["baixadas"]:
+            partes.append(f"{r['baixadas']} XML(s) completo(s) baixado(s).")
+        flash(request, " ".join(partes))
+    except ErroNfe as e:
+        flash(request, str(e), "erro")
+    return voltar("/compras/notas-sefaz")
+
+
+@app.post("/compras/notas-sefaz/{nid}", dependencies=[Depends(checar_csrf)])
+def nota_sefaz_acao(request: Request, nid: int, operacao: str = Form(...), justificativa: str = Form(""),
+                    u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    n = _nr(db, nid)
+    try:
+        if operacao in nfe_dist.EVENTOS:
+            nfe_dist.manifestar(db, n, operacao, justificativa)
+            if operacao == "ciencia":
+                try:
+                    nfe_dist.baixar_xml(db, n)
+                except ErroNfe as e:
+                    n.erro = str(e)[:300]
+            db.commit()
+            flash(request, f"{MANIFESTACOES[operacao]} registrada na SEFAZ." + (
+                " XML completo baixado." if operacao == "ciencia" and n.xml else ""))
+        elif operacao == "baixar":
+            ok = nfe_dist.baixar_xml(db, n)
+            db.commit()
+            flash(request, "XML completo baixado." if ok else (n.erro or "XML ainda não liberado."), "ok" if ok else "aviso")
+        elif operacao == "ignorar":
+            n.status = "ignorada"
+            db.commit()
+            flash(request, "Nota ignorada (não é compra para lançar).")
+        elif operacao == "reabrir":
+            n.status = "completa" if n.xml else "resumo"
+            db.commit()
+            flash(request, "Nota de volta para lançar.")
+        elif operacao == "lancar":
+            if not n.xml:
+                raise compras.ErroCompra("Ainda não há o XML completo desta nota: dê ciência e baixe o XML.")
+            PASTA_XML.mkdir(parents=True, exist_ok=True)
+            tok = secrets.token_hex(12)
+            (PASTA_XML / f"{tok}.xml").write_text(n.xml, encoding="utf-8")
+            return voltar(f"/compras/nova?xml={tok}&nota={n.id}")
+        else:
+            raise compras.ErroCompra("Operação inválida.")
+    except (ErroNfe, compras.ErroCompra) as e:
+        db.rollback()
+        flash(request, str(e), "erro")
+    return voltar("/compras/notas-sefaz")
+
+
+@app.get("/compras/notas-sefaz/{nid}/xml")
+def nota_sefaz_xml(nid: int, u: Usuario = Depends(so_admin), db: Session = Depends(get_db)):
+    n = _nr(db, nid)
+    if not n.xml:
+        raise HTTPException(404, "XML ainda não baixado.")
+    return Response(n.xml, media_type="application/xml", headers={"Content-Disposition": f'attachment; filename="NFe{n.chave}.xml"'})
 
 
 @app.get("/compras/precos", response_class=HTMLResponse)
@@ -528,3 +650,4 @@ def compra_nota(numero_pc: int, xml: str = "", u: Usuario = Depends(so_admin), d
         return FileResponse(PASTA_ARQ / p.nf_arquivo,
                             media_type="application/pdf" if p.nf_arquivo.endswith(".pdf") else "image/jpeg")
     raise HTTPException(404, "Sem arquivo da nota.")
+
