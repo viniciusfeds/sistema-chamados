@@ -373,14 +373,12 @@ def _soap(servico: str, amb: str, corpo: etree._Element, timeout=60) -> etree._E
         try:
             resp = chamar()
         except urllib.error.URLError as e:
-            if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not icpbrasil.pode_tentar_baixar():
+            if "CERTIFICATE_VERIFY_FAILED" not in str(e):
                 raise
-            # a SEFAZ usa certificado ICP-Brasil: baixa as ACs oficiais do ITI e tenta de novo (antes de enviar)
-            try:
-                icpbrasil.baixar_iti()
-            except Exception as e2:  # noqa: BLE001
-                raise ErroNfe("O certificado da SEFAZ é da ICP-Brasil e não consegui baixar a cadeia oficial do ITI "
-                              f"({e2}). Coloque os certificados das ACs em certificados/icp-brasil (veja docs/NFE.md).")
+            # cadeia incompleta: completa pelo AIA do certificado ou baixa as ACs oficiais do ITI e tenta de novo
+            if not icpbrasil.corrigir_verificacao(HOST[amb] + arq):
+                raise ErroNfe("Não consegui confirmar o certificado de segurança da SEFAZ (cadeia incompleta). "
+                              "Coloque os certificados das ACs em certificados/icp-brasil (veja docs/NFE.md).")
             resp = chamar()
     except urllib.error.HTTPError as e:
         raise ErroNfe(f"SEFAZ respondeu HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")

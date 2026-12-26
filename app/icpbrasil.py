@@ -151,3 +151,151 @@ def contexto() -> ssl.SSLContext:
 
 def pode_tentar_baixar() -> bool:
     return time.time() - _cache["baixou_em"] > 6 * 3600
+
+
+# ------------------------------------------------------------------ cadeia incompleta (servidor sem a AC intermediária)
+_aia = {}          # host -> momento da última tentativa
+
+
+def _certs_de(dados: bytes) -> list:
+    """DER, PEM ou PKCS#7 (.p7c/.p7b) -> lista de x509.Certificate."""
+    from cryptography.hazmat.primitives.serialization import pkcs7
+    if b"-----BEGIN CERTIFICATE-----" in dados:
+        return x509.load_pem_x509_certificates(dados)
+    if b"-----BEGIN PKCS7-----" in dados:
+        return pkcs7.load_pem_pkcs7_certificates(dados)
+    try:
+        return [x509.load_der_x509_certificate(dados)]
+    except ValueError:
+        pass
+    try:
+        return pkcs7.load_der_pkcs7_certificates(dados)
+    except ValueError:
+        return []
+
+
+def _url_emissor(cert) -> list[str]:
+    try:
+        aia = cert.extensions.get_extension_for_oid(x509.oid.ExtensionOID.AUTHORITY_INFORMATION_ACCESS).value
+    except x509.ExtensionNotFound:
+        return []
+    return [d.access_location.value for d in aia
+            if d.access_method == x509.oid.AuthorityInformationAccessOID.CA_ISSUERS
+            and str(d.access_location.value).lower().startswith(("http://", "https://"))]
+
+
+def _confiaveis() -> list:
+    """ACs em que já confiamos: as do sistema + ICP-Brasil (embutidas, do A1, baixadas)."""
+    out = []
+    for der in ssl.create_default_context().get_ca_certs(binary_form=True):
+        try:
+            out.append(x509.load_der_x509_certificate(der))
+        except ValueError:
+            pass
+    extra = cadeia_local()
+    if extra:
+        try:
+            out += x509.load_pem_x509_certificates(extra)
+        except ValueError:
+            pass
+    return out
+
+
+def _emitido_por(filho, pai) -> bool:
+    try:
+        filho.verify_directly_issued_by(pai)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _baixar(url, timeout=20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "NexusDesk"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(200_000)
+
+
+def _cert_do_servidor(host: str, porta: int = 443, timeout=20):
+    """Certificado do servidor, lido sem verificar (só para seguir o AIA; a confiança é conferida depois)."""
+    import socket
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    try:
+        b = certificado.bruto()
+        if b:                                   # a SEFAZ exige o certificado do cliente já no aperto de mão
+            chave, crt, _ = certificado.abrir(b[0], b[1])
+            pem = chave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()) + crt.public_bytes(serialization.Encoding.PEM)
+            fd, tmp = tempfile.mkstemp(suffix=".pem")
+            try:
+                os.write(fd, pem)
+                os.close(fd)
+                ctx.load_cert_chain(tmp)
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+    with socket.create_connection((host, porta), timeout=timeout) as s, ctx.wrap_socket(s, server_hostname=host) as t:
+        folha = x509.load_der_x509_certificate(t.getpeercert(binary_form=True))
+    return folha
+
+
+def completar_cadeia(host: str, porta: int = 443, timeout=20) -> int:
+    """Quando o servidor não manda a AC intermediária ("unable to get local issuer certificate"), segue o endereço
+    do emissor gravado no próprio certificado (AIA), baixa as intermediárias e só guarda se a cadeia fechar, com
+    assinaturas conferidas, numa AC em que já confiamos. Devolve quantas guardou (0 = nada a fazer)."""
+    import socket
+    agora = time.time()
+    if agora - _aia.get(host, 0) < 3600:
+        return 0
+    _aia[host] = agora
+    folha = _cert_do_servidor(host, porta, timeout)
+    confiaveis = _confiaveis()
+    cadeia, atual = [], folha
+    for _ in range(5):
+        if any(_emitido_por(atual, c) for c in confiaveis):
+            break
+        achou = None
+        for url in _url_emissor(atual):
+            try:
+                for c in _certs_de(_baixar(url)):
+                    if _emitido_por(atual, c):
+                        achou = c
+                        break
+            except Exception as e:  # noqa: BLE001
+                log.warning("AIA %s: %s", url, e)
+            if achou:
+                break
+        if not achou:
+            log.warning("Cadeia de %s não fechou numa AC confiável", host)
+            return 0
+        cadeia.append(achou)
+        atual = achou
+    else:
+        return 0
+    if not cadeia:
+        return 0
+    PASTA.mkdir(parents=True, exist_ok=True)
+    from cryptography.hazmat.primitives import hashes
+    for c in cadeia:
+        (PASTA / f"aia_{c.fingerprint(hashes.SHA256()).hex()[:16]}.pem").write_bytes(c.public_bytes(serialization.Encoding.PEM))
+    _cache["marca"] = None
+    log.info("%s: %s AC(s) intermediária(s) baixada(s) pelo AIA", host, len(cadeia))
+    return len(cadeia)
+
+
+def corrigir_verificacao(url: str) -> bool:
+    """Tenta resolver um CERTIFICATE_VERIFY_FAILED: primeiro completa a cadeia pelo AIA, depois baixa as ACs do ITI."""
+    from urllib.parse import urlparse
+    host = urlparse(url).hostname or ""
+    try:
+        if completar_cadeia(host):
+            return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("Não completei a cadeia de %s: %s", host, e)
+    if pode_tentar_baixar():
+        try:
+            return baixar_iti() > 0
+        except Exception as e:  # noqa: BLE001
+            log.warning("Não baixei as ACs do ITI: %s", e)
+    return False

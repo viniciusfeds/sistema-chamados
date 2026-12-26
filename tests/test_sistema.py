@@ -4584,3 +4584,52 @@ def test_notas_da_sefaz_distribuicao_manifestacao_e_lancamento(monkeypatch):
     assert "Operação confirmada registrada" in r.text and eventos[-1] == "210200"
     assert adm.get(f"/compras/notas-sefaz/{n1id}/xml").text.startswith("<?xml")
     certificado.remover() if hasattr(certificado, "remover") else None
+
+
+def test_cadeia_incompleta_completada_pelo_aia(monkeypatch, tmp_path):
+    """Servidor da SEFAZ que não manda a AC intermediária: segue o AIA, confere as assinaturas e guarda."""
+    from datetime import datetime as dt, timedelta as td
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import AuthorityInformationAccessOID, NameOID
+    from app import icpbrasil
+
+    def cert(nome, chave, emissor_nome, emissor_chave, ca, aia=None):
+        b = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, nome)]))
+             .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, emissor_nome)]))
+             .public_key(chave.public_key()).serial_number(x509.random_serial_number())
+             .not_valid_before(dt.utcnow() - td(days=1)).not_valid_after(dt.utcnow() + td(days=30))
+             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+        if aia:
+            b = b.add_extension(x509.AuthorityInformationAccess([x509.AccessDescription(
+                AuthorityInformationAccessOID.CA_ISSUERS, x509.UniformResourceIdentifier(aia))]), critical=False)
+        return b.sign(emissor_chave, hashes.SHA256())
+
+    kr, ki, kf = (ec.generate_private_key(ec.SECP256R1()) for _ in range(3))
+    raiz = cert("AC Raiz Teste", kr, "AC Raiz Teste", kr, True)
+    inter = cert("AC Intermediaria Teste", ki, "AC Raiz Teste", kr, True, aia="http://ac.exemplo/raiz.cer")
+    folha = cert("www.nfe.fazenda.gov.br", kf, "AC Intermediaria Teste", ki, False, aia="http://ac.exemplo/inter.p7c")
+    baixados = []
+
+    def baixar(url, timeout=20):
+        baixados.append(url)
+        return {"http://ac.exemplo/inter.p7c": inter.public_bytes(serialization.Encoding.DER)}[url]
+
+    monkeypatch.setattr(icpbrasil, "PASTA", tmp_path)
+    monkeypatch.setattr(icpbrasil, "_cert_do_servidor", lambda host, porta=443, timeout=20: folha)
+    monkeypatch.setattr(icpbrasil, "_baixar", baixar)
+    monkeypatch.setattr(icpbrasil, "_confiaveis", lambda: [raiz])
+    monkeypatch.setattr(icpbrasil, "_aia", {})
+    assert icpbrasil.corrigir_verificacao("https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx")
+    assert baixados == ["http://ac.exemplo/inter.p7c"]
+    guardados = list(tmp_path.glob("aia_*.pem"))
+    assert len(guardados) == 1 and b"BEGIN CERTIFICATE" in guardados[0].read_bytes()
+    # não tenta de novo o mesmo servidor dentro de 1 hora
+    assert icpbrasil.completar_cadeia("www.nfe.fazenda.gov.br") == 0
+    # cadeia que não fecha numa AC confiável: não guarda nada
+    monkeypatch.setattr(icpbrasil, "_aia", {})
+    monkeypatch.setattr(icpbrasil, "_confiaveis", lambda: [])
+    for f in guardados:
+        f.unlink()
+    assert icpbrasil.completar_cadeia("www.nfe.fazenda.gov.br") == 0 and not list(tmp_path.glob("aia_*.pem"))

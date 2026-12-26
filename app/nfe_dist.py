@@ -68,13 +68,16 @@ def _post(url: str, acao: str, envelope: str, timeout=60) -> bytes:
         try:
             return chamar()
         except urllib.error.URLError as e:
-            if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not icpbrasil.pode_tentar_baixar():
+            if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not icpbrasil.corrigir_verificacao(url):
                 raise
-            icpbrasil.baixar_iti()
             return chamar()
     except urllib.error.HTTPError as e:
         raise ErroNfe(f"SEFAZ (Ambiente Nacional) respondeu HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
     except (urllib.error.URLError, OSError, ssl.SSLError, ValueError) as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            from urllib.parse import urlparse
+            raise ErroNfe(f"Não consegui confirmar o certificado de segurança de {urlparse(url).hostname} (a cadeia "
+                          "não fechou numa autoridade confiável). Tento de novo sozinho na próxima hora.")
         raise ErroNfe(f"Sem conexão com a SEFAZ (Ambiente Nacional): {e}")
 
 

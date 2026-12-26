@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 1.47.1 — 2026-12-26
+- Correção: “Sem conexão com a SEFAZ (Ambiente Nacional): CERTIFICATE_VERIFY_FAILED — unable to get local issuer
+  certificate” ao dar a ciência / baixar notas. Quando o servidor da SEFAZ não manda a autoridade intermediária do
+  certificado, o Nexus agora segue o endereço do emissor gravado no próprio certificado (AIA), baixa a intermediária,
+  confere as assinaturas até uma autoridade confiável (ICP-Brasil ou do sistema), guarda e tenta de novo. Se não
+  fechar, ainda baixa o pacote oficial do ITI. Vale também para a emissão de NF-e
+- A mensagem de erro passa a dizer qual servidor falhou
+
 ## 1.47.0 — 2026-12-16
 - **Notas da SEFAZ** (Compras → Notas da SEFAZ): o Nexus busca na SEFAZ, com o certificado A1, **todas as NF-e
   emitidas contra o CNPJ da empresa** — inclusive as que o fornecedor não mandou por e-mail. Consulta sozinho a cada
