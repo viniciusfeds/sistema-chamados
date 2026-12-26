@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 1.47.2 — 2026-12-26
+- **Fornecedor pelo CNPJ**: no cadastro de fornecedores, digite o CNPJ e a razão social, o nome fantasia, o endereço,
+  o e-mail e o telefone vêm da Receita sozinhos (também pelo botão “Buscar CNPJ”). Mostra a situação cadastral.
+  Botão “Buscar CEP” para completar o endereço. O que você já digitou à mão não é sobrescrito
+
 ## 1.47.1 — 2026-12-26
 - Correção: “Sem conexão com a SEFAZ (Ambiente Nacional): CERTIFICATE_VERIFY_FAILED — unable to get local issuer
   certificate” ao dar a ciência / baixar notas. Quando o servidor da SEFAZ não manda a autoridade intermediária do

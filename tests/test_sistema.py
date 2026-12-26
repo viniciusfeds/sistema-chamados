@@ -4633,3 +4633,21 @@ def test_cadeia_incompleta_completada_pelo_aia(monkeypatch, tmp_path):
     for f in guardados:
         f.unlink()
     assert icpbrasil.completar_cadeia("www.nfe.fazenda.gov.br") == 0 and not list(tmp_path.glob("aia_*.pem"))
+
+
+def test_fornecedor_preenchido_pelo_cnpj(monkeypatch):
+    from app import financeiro
+    adm = entrar("admin@t.com")
+    pg = adm.get("/compras/fornecedores?novo=1").text
+    assert 'id="f-buscar-cnpj"' in pg and "/financeiro/consulta/cnpj/" in pg and 'id="f-razao_social"' in pg
+    monkeypatch.setattr(financeiro, "_get_json", lambda url: {
+        "razao_social": "DISTRIBUIDORA EXEMPLO LTDA", "nome_fantasia": "Exemplo Cabos", "cep": "07000000",
+        "descricao_tipo_de_logradouro": "RUA", "logradouro": "DAS FLORES", "numero": "10", "bairro": "CENTRO",
+        "municipio": "GUARULHOS", "uf": "SP", "email": "VENDAS@EXEMPLO.COM", "ddd_telefone_1": "1124440000",
+        "descricao_situacao_cadastral": "ATIVA"})
+    d = adm.get("/financeiro/consulta/cnpj/11222333000181").json()
+    assert d["razao_social"] == "Distribuidora Exemplo Ltda" and d["municipio"] == "Guarulhos" and d["email"] == "vendas@exemplo.com"
+    # os campos da tela têm os mesmos nomes que a consulta devolve
+    for k in d:
+        if k not in ("ibge", "situacao"):
+            assert f'id="f-{k}"' in pg, k

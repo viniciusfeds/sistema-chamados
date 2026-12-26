@@ -25,19 +25,25 @@
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="fid" value="{{ e.id if e else '' }}">
   <h2 style="margin-top:0">{{ 'Editar fornecedor' if e else 'Novo fornecedor' }}</h2>
   <div class="grid3">
-    <div class="campo"><label>Razão social / nome</label><input name="nome" required maxlength="160" value="{{ e.nome if e else '' }}"></div>
-    <div class="campo"><label>Nome fantasia</label><input name="nome_fantasia" maxlength="160" value="{{ (e.nome_fantasia or '') if e else '' }}"></div>
-    <div class="campo"><label>CNPJ / CPF</label><input name="documento" inputmode="numeric" value="{{ (e.documento or '') if e else '' }}"></div>
+    <div class="campo"><label>CNPJ / CPF</label>
+      <div class="link-copiar"><input name="documento" id="f-documento" inputmode="numeric" value="{{ (e.documento or '') if e else '' }}" placeholder="Digite o CNPJ e o resto vem sozinho" autofocus>
+        <button type="button" class="btn sec" id="f-buscar-cnpj" title="Preenche com os dados da Receita">Buscar CNPJ</button></div>
+      <div class="dica" id="f-doc-info"></div></div>
+    <div class="campo"><label>Razão social / nome</label><input name="nome" id="f-razao_social" required maxlength="160" value="{{ e.nome if e else '' }}"></div>
+    <div class="campo"><label>Nome fantasia</label><input name="nome_fantasia" id="f-nome_fantasia" maxlength="160" value="{{ (e.nome_fantasia or '') if e else '' }}"></div>
     <div class="campo"><label>Inscrição estadual</label><input name="ie" maxlength="20" value="{{ (e.ie or '') if e else '' }}"></div>
     <div class="campo"><label>Contato (vendedor)</label><input name="contato" maxlength="120" value="{{ (e.contato or '') if e else '' }}"></div>
-    <div class="campo"><label>E-mail <span class="muted">(recebe as cotações)</span></label><input type="email" name="email" maxlength="160" value="{{ (e.email or '') if e else '' }}"></div>
-    <div class="campo"><label>Telefone / WhatsApp</label><input name="telefone" maxlength="30" value="{{ (e.telefone or '') if e else '' }}"></div>
-    <div class="campo"><label>CEP</label><input name="cep" inputmode="numeric" value="{{ (e.cep or '') if e else '' }}"></div>
-    <div class="campo"><label>Rua</label><input name="logradouro" maxlength="160" value="{{ (e.logradouro or '') if e else '' }}"></div>
-    <div class="campo"><label>Número</label><input name="numero" maxlength="20" value="{{ (e.numero or '') if e else '' }}"></div>
-    <div class="campo"><label>Bairro</label><input name="bairro" maxlength="80" value="{{ (e.bairro or '') if e else '' }}"></div>
-    <div class="campo"><label>Cidade</label><input name="municipio" maxlength="80" value="{{ (e.municipio or '') if e else '' }}"></div>
-    <div class="campo"><label>UF</label><input name="uf" maxlength="2" value="{{ (e.uf or '') if e else '' }}"></div>
+    <div class="campo"><label>E-mail <span class="muted">(recebe as cotações)</span></label><input type="email" name="email" id="f-email" maxlength="160" value="{{ (e.email or '') if e else '' }}"></div>
+    <div class="campo"><label>Telefone / WhatsApp</label><input name="telefone" id="f-telefone" maxlength="30" value="{{ (e.telefone or '') if e else '' }}"></div>
+    <div class="campo"><label>CEP</label>
+      <div class="link-copiar"><input name="cep" id="f-cep" inputmode="numeric" value="{{ (e.cep or '') if e else '' }}">
+        <button type="button" class="btn sec" id="f-buscar-cep">Buscar CEP</button></div></div>
+    <div class="campo"><label>Rua</label><input name="logradouro" id="f-logradouro" maxlength="160" value="{{ (e.logradouro or '') if e else '' }}"></div>
+    <div class="campo"><label>Número</label><input name="numero" id="f-numero" maxlength="20" value="{{ (e.numero or '') if e else '' }}"></div>
+    <div class="campo"><label>Complemento</label><input name="complemento" id="f-complemento" maxlength="80" value="{{ (e.complemento or '') if e else '' }}"></div>
+    <div class="campo"><label>Bairro</label><input name="bairro" id="f-bairro" maxlength="80" value="{{ (e.bairro or '') if e else '' }}"></div>
+    <div class="campo"><label>Cidade</label><input name="municipio" id="f-municipio" maxlength="80" value="{{ (e.municipio or '') if e else '' }}"></div>
+    <div class="campo"><label>UF</label><input name="uf" id="f-uf" maxlength="2" value="{{ (e.uf or '') if e else '' }}"></div>
     <div class="campo"><label>O que vende</label><input name="categorias" maxlength="200" value="{{ (e.categorias or '') if e else '' }}" placeholder="Ex.: CFTV, cabos, rede"></div>
     <div class="campo"><label>Chave Pix</label><input name="pix_chave" maxlength="100" value="{{ (e.pix_chave or '') if e else '' }}"></div>
   </div>
@@ -45,5 +51,38 @@
   {% if e %}<label class="check"><input type="checkbox" name="ativo" value="1" style="width:auto" {{ 'checked' if e.ativo }}> ativo</label>{% endif %}
   <div class="acoes-orc"><button class="btn">Salvar</button><a class="btn sec" href="/compras/fornecedores">Cancelar</a></div>
 </form>
+<script>
+(function () {
+  var doc = document.getElementById('f-documento'), info = document.getElementById('f-doc-info'), ultimo = '';
+  document.querySelectorAll('#form input').forEach(function (el) { el.addEventListener('input', function () { el.dataset.manual = el.value ? '1' : ''; }); });
+  function pre(d) {
+    Object.keys(d).forEach(function (k) {
+      var el = document.getElementById('f-' + k);
+      if (el && d[k] && (!el.dataset.manual || !el.value)) { el.value = d[k]; el.dataset.manual = ''; }
+    });
+  }
+  function buscar(url, ok) {
+    info.textContent = 'Buscando…';
+    fetch(url, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.erro) { info.textContent = d.erro; return; }
+      pre(d); info.textContent = ok(d);
+    }).catch(function () { info.textContent = 'Falha na consulta. Preencha à mão.'; });
+  }
+  function cnpj(forcar) {
+    var d = doc.value.replace(/\D/g, '');
+    if (d.length !== 14) { if (forcar) info.textContent = 'A busca automática é só para CNPJ (14 dígitos).'; return; }
+    if (d === ultimo && !forcar) return;
+    ultimo = d;
+    buscar('/financeiro/consulta/cnpj/' + d, function (x) {
+      return 'Dados da Receita preenchidos' + (x.situacao ? ' · situação: ' + x.situacao : '') + '. Confira o e-mail e o contato do vendedor.';
+    });
+  }
+  doc.addEventListener('input', function () { cnpj(false); });
+  document.getElementById('f-buscar-cnpj').onclick = function () { cnpj(true); };
+  document.getElementById('f-buscar-cep').onclick = function () {
+    buscar('/financeiro/consulta/cep/' + document.getElementById('f-cep').value.replace(/\D/g, ''), function () { return 'Endereço preenchido.'; });
+  };
+})();
+</script>
 {% endif %}
 {% endblock %}
