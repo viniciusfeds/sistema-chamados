@@ -21,7 +21,8 @@ log = logging.getLogger("chamados.ocorrencias")
 # tipo do equipamento -> tag do chamado
 TAG_POR_TIPO = {"facial": "Controle de acesso", "acesso": "Controle de acesso", "dvr": "CFTV", "camera": "CFTV",
                 "alarme": "Alarme", "roteador": "Rede / Internet", "switch": "Rede / Internet",
-                "wifi": "Rede / Internet", "audio": "Áudio e vídeo"}
+                "wifi": "Rede / Internet", "firewall": "Rede / Internet", "link": "Rede / Internet",
+                "rack": "Rede / Internet", "audio": "Áudio e vídeo"}
 
 
 def _agora():

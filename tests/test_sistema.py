@@ -4651,3 +4651,72 @@ def test_fornecedor_preenchido_pelo_cnpj(monkeypatch):
     for k in d:
         if k not in ("ibge", "situacao"):
             assert f'id="f-{k}"' in pg, k
+
+
+def test_topologia_de_rede_por_unidade():
+    from app import topologia as T
+    from app.models import Equipamento, RedeUnidade, Unidade
+    with SessionLocal() as db:
+        un = Unidade(nome="Condomínio Topologia", cliente_id=db.get(Unidade, IDS["torre"]).cliente_id, ativa=True)
+        db.add(un); db.flush()
+        mk = lambda **k: Equipamento(unidade_id=un.id, ativo=True, **k)
+        link = mk(tipo="link", nome="Link Vivo", ip="192.168.1.1")
+        sw = mk(tipo="switch", nome="Switch PoE 1", ip="192.168.1.2", monitorar=True, monitor_status="offline")
+        nvr = mk(tipo="dvr", nome="NVR Portaria", ip="192.168.1.10", monitorar=True, monitor_status="online")
+        db.add_all([link, sw, nvr]); db.flush()
+        cams = [mk(tipo="camera", nome=f"Câmera {i:02d}", ip=f"192.168.1.{100 + i}", monitorar=True,
+                   monitor_status="offline") for i in range(1, 9)]
+        solto = mk(tipo="impressora", nome="Impressora", ip="192.168.1.10")       # IP repetido com o NVR
+        db.add_all(cams + [solto]); db.commit()
+        uid, ids = un.id, {"link": link.id, "sw": sw.id, "nvr": nvr.id, "cams": [c.id for c in cams], "solto": solto.id}
+    adm = entrar("admin@t.com")
+    pg = adm.get("/topologia").text
+    assert "Condomínio Topologia" in pg and "falta ligar 12" in pg
+    pg = adm.get(f"/topologia/{uid}").text
+    assert "<svg" in pg and "Nenhuma ligação ainda" in pg and "Sem ligação cadastrada" in pg
+    # liga: switch no link (porta 1), NVR no switch (fibra), câmeras no switch (portas 1..8)
+    dados = {"csrf": _csrf(pg), f"pai_{ids['sw']}": str(ids["link"]), f"porta_{ids['sw']}": "LAN1", f"meio_{ids['sw']}": "cabo",
+             f"pai_{ids['nvr']}": str(ids["sw"]), f"porta_{ids['nvr']}": "9", f"meio_{ids['nvr']}": "fibra",
+             f"pai_{ids['link']}": "", f"pai_{ids['solto']}": ""}
+    for i, c in enumerate(ids["cams"], 1):
+        dados.update({f"pai_{c}": str(ids["sw"]), f"porta_{c}": str(i), f"meio_{c}": "poe"})
+    r = adm.post(f"/topologia/{uid}/ligacoes", data=dados)
+    assert "10 ligação(ões) atualizada(s)" in r.text
+    # o switch offline derruba quem está nele: ele é a causa, as câmeras ficam "sem acesso"
+    assert "Switch PoE 1</b> está offline — sem acesso a 8 equipamento(s)" in r.text
+    # laço: link ligado no switch, que está ligado no link
+    r = adm.post(f"/topologia/{uid}/ligacoes", data={"csrf": dados["csrf"], f"pai_{ids['link']}": str(ids["sw"])})
+    assert "Ligação em círculo" in r.text
+    with SessionLocal() as db:
+        assert db.get(Equipamento, ids["link"]).conectado_a_id is None
+        eqs = db.scalars(select(Equipamento).where(Equipamento.unidade_id == uid)).all()
+        st = T.situacoes(eqs)
+        assert st[ids["sw"]] == ("offline", None) and st[ids["cams"][0]] == ("afetado", ids["sw"])
+        assert st[ids["nvr"]] == ("online", None)
+        lay = T.layout(eqs)
+        assert len(lay["nos"]) == len(eqs) and lay["soltos_y"] is not None
+        # 8 câmeras + NVR, sem filhos, viram grade de 4 colunas: 3 linhas
+        ys = sorted({round(n["y"]) for n in lay["nos"] if n["e"].tipo == "camera"})
+        assert len(ys) == 3
+        assert db.get(Equipamento, ids["cams"][0]).conectado_a.nome == "Switch PoE 1"
+    # redes: faixa, DHCP, conflito e IPs livres
+    r = adm.post(f"/topologia/{uid}/redes", data={"csrf": dados["csrf"], "nome": "Principal", "cidr": "192.168.1.0/24",
+                                                 "gateway": "192.168.1.1", "dhcp_inicio": "192.168.1.100", "dhcp_fim": "192.168.1.150"})
+    assert "Rede Principal salva" in r.text
+    assert "IP repetido:</b> 192.168.1.10 em" in r.text
+    assert "IP fixo dentro da faixa do DHCP" in r.text and "192.168.1.101" in r.text
+    assert '<code class="ip-livre">192.168.1.3</code>' in r.text
+    assert "Gateway fora" in adm.post(f"/topologia/{uid}/redes", data={"csrf": dados["csrf"], "cidr": "10.0.0.0/24",
+                                                                        "gateway": "192.168.1.1"}).text
+    assert "Faixa inválida" in adm.post(f"/topologia/{uid}/redes", data={"csrf": dados["csrf"], "cidr": "abc"}).text
+    # PDF, equipamento e chamado
+    pdf = adm.get(f"/topologia/{uid}/pdf")
+    assert pdf.headers["content-type"] == "application/pdf" and pdf.content[:4] == b"%PDF"
+    pg = adm.get(f"/inventario/{ids['cams'][0]}").text
+    assert "ligado em" in pg and "Switch PoE 1" in pg and "porta 1" in pg and f"/topologia/{uid}" in pg
+    pg = adm.get(f"/inventario/{ids['sw']}").text
+    assert "8 ligado(s) nele" in pg or "9 ligado(s) nele" in pg
+    with SessionLocal() as db:
+        rid = db.scalar(select(RedeUnidade.id).where(RedeUnidade.unidade_id == uid))
+    r = adm.post(f"/topologia/{uid}/redes", data={"csrf": dados["csrf"], "rid": str(rid), "cidr": "192.168.1.0/24", "excluir": "1"})
+    assert "Rede excluída" in r.text

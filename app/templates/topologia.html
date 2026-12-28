@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titulo %}Topologia — {{ un.nome }}{% endblock %}
+{% block conteudo %}
+{% macro form_rede(rd) %}
+<form method="post" action="/topologia/{{ un.id }}/redes" style="margin-top:8px">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="rid" value="{{ rd.id if rd else '' }}">
+  <div class="grid3">
+    <div class="campo"><label>Nome</label><input name="nome" maxlength="80" value="{{ rd.nome if rd else '' }}" placeholder="Ex.: Rede principal, Câmeras"></div>
+    <div class="campo"><label>Faixa</label><input name="cidr" required value="{{ rd.cidr if rd else '' }}" placeholder="192.168.1.0/24"></div>
+    <div class="campo"><label>VLAN</label><input name="vlan" maxlength="10" value="{{ (rd.vlan or '') if rd else '' }}"></div>
+    <div class="campo"><label>Gateway</label><input name="gateway" value="{{ (rd.gateway or '') if rd else '' }}" placeholder="192.168.1.1"></div>
+    <div class="campo"><label>DHCP de</label><input name="dhcp_inicio" value="{{ (rd.dhcp_inicio or '') if rd else '' }}" placeholder="192.168.1.100"></div>
+    <div class="campo"><label>DHCP até</label><input name="dhcp_fim" value="{{ (rd.dhcp_fim or '') if rd else '' }}" placeholder="192.168.1.200"></div>
+    <div class="campo"><label>DNS</label><input name="dns" maxlength="120" value="{{ (rd.dns or '') if rd else '' }}"></div>
+    <div class="campo" style="grid-column:span 2"><label>Observação</label><input name="observacao" maxlength="300" value="{{ (rd.observacao or '') if rd else '' }}"></div>
+  </div>
+  <div class="acoes-orc"><button class="btn sec">Salvar rede</button>{% if rd %}<button class="btn sec peq" name="excluir" value="1" onclick="return confirm('Excluir esta rede? Os equipamentos não são apagados.')">Excluir</button>{% endif %}</div>
+</form>
+{% endmacro %}
+<div class="cab"><div><h1>Topologia de rede — {{ un.nome }}</h1>
+  <div class="muted">{{ un.cliente.nome if un.cliente else '' }} · {{ eqs|length }} equipamento(s), {{ n_ligados }} com ligação cadastrada · <a href="/topologia">outras unidades</a></div></div>
+  <div class="acoes-orc"><a class="btn sec" href="/topologia/{{ un.id }}/pdf" target="_blank">PDF para o cliente</a>
+    <a class="btn sec" href="/inventario/novo?unidade={{ un.id }}">+ Equipamento</a></div></div>
+
+<div class="topo-legenda">
+  {% for k, (rot, cor) in SITUACAO_TOPO.items() %}<span><i style="background:{{ cor }}"></i>{{ rot.split(' (')[0] }} <b>{{ contagem[k] }}</b></span>{% endfor %}
+  <span><i class="lin" style="background:#F2560C"></i>Fibra</span><span><i class="lin tracejada"></i>Wi-Fi / rádio</span>
+</div>
+{% if causas %}<div class="card" style="border-left:4px solid #B3261E">
+  {% for c, afet in causas %}<div><b style="color:#B3261E">{{ c.nome }}</b> está offline{% if afet %} — sem acesso a {{ afet|length }} equipamento(s) que dependem dele: {{ afet|map(attribute='nome')|join(', ') }}{% endif %}.</div>{% endfor %}
+</div>{% endif %}
+
+<div class="card topo-mapa-card">
+  {% if mapa %}
+  <div class="acoes-orc" style="justify-content:flex-end;margin-bottom:6px">
+    <button type="button" class="btn peq sec" onclick="topoZoom(-1)" aria-label="Diminuir">−</button>
+    <button type="button" class="btn peq sec" onclick="topoZoom(0)">Ajustar</button>
+    <button type="button" class="btn peq sec" onclick="topoZoom(1)" aria-label="Aumentar">+</button></div>
+  <div class="topo-mapa" id="topo-mapa">{{ mapa|safe }}</div>
+  {% if n_ligados == 0 %}<p class="muted">Nenhuma ligação ainda: diga em <a href="#ligacoes">Ligações</a> em que equipamento cada um está ligado e o desenho se monta sozinho.</p>{% endif %}
+  {% else %}<p class="muted" style="margin:0">Nenhum equipamento nesta unidade. <a href="/inventario/novo?unidade={{ un.id }}">Cadastre no inventário</a>.</p>{% endif %}
+</div>
+
+{% if eqs %}
+<form class="card" id="ligacoes" method="post" action="/topologia/{{ un.id }}/ligacoes">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 style="margin-top:0">Ligações</h2>
+  <p class="muted" style="margin-top:0">Para cada equipamento, em qual ele está ligado (o “de cima”: switch, roteador, NVR…), a porta e o meio. Deixe “—” no primeiro da rede (link de internet ou roteador).</p>
+  <div style="overflow-x:auto"><table class="resp">
+    <thead><tr><th>Equipamento</th><th>Ligado em</th><th style="width:110px">Porta</th><th style="width:150px">Meio</th></tr></thead>
+    <tbody>{% for e in eqs %}<tr>
+      <td data-l="Equipamento"><a href="/inventario/{{ e.id }}"><b>{{ e.nome }}</b></a><div class="muted" style="font-size:.8rem">{{ e.tipo_rotulo }}{% if e.ip %} · {{ e.ip }}{% endif %}</div></td>
+      <td data-l="Ligado em"><select name="pai_{{ e.id }}"><option value="">—</option>
+        {% for o in eqs if o.id != e.id %}<option value="{{ o.id }}" {{ 'selected' if e.conectado_a_id == o.id }}>{{ o.nome }}</option>{% endfor %}</select></td>
+      <td data-l="Porta"><input name="porta_{{ e.id }}" value="{{ e.conectado_porta or '' }}" maxlength="30" placeholder="Ex.: 7"></td>
+      <td data-l="Meio"><select name="meio_{{ e.id }}">{% for k, r in TIPOS_CONEXAO.items() %}<option value="{{ k }}" {{ 'selected' if (e.conexao_tipo or 'cabo') == k }}>{{ r }}</option>{% endfor %}</select></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <button class="btn" style="margin-top:10px">Salvar ligações</button>
+</form>
+{% endif %}
+
+<div class="card" id="redes">
+  <h2 style="margin-top:0">Redes e IPs</h2>
+  {% if ips.conflitos %}<div class="aviso-topo erro"><b>IP repetido:</b> {% for ip, es in ips.conflitos %}{{ ip }} em {{ es|map(attribute='nome')|join(' e ') }}{{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+  {% if ips.invalidos %}<div class="aviso-topo">IP em formato estranho: {{ ips.invalidos|map(attribute='nome')|join(', ') }}.</div>{% endif %}
+  {% if ips.fora %}<div class="aviso-topo">Fora das redes cadastradas: {% for ip, es in ips.fora %}{{ ip }} ({{ es|map(attribute='nome')|join(', ') }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+  {% for r in ips.redes %}{% set rd = r.rede %}
+  <details class="rede-topo" {{ 'open' if loop.first }}>
+    <summary><b>{{ rd.nome }}</b> · {{ r.net }}{% if rd.vlan %} · VLAN {{ rd.vlan }}{% endif %} — {{ r.usados }} IP(s) cadastrados, {{ r.livres_qtd }} livres fora do DHCP</summary>
+    <div class="muted" style="margin:6px 0">Gateway {{ rd.gateway or '—' }}{% if rd.gateway and not r.gateway_ok %} <span style="color:#B07A00">(não cadastrado como equipamento)</span>{% endif %}
+      · DHCP {{ (rd.dhcp_inicio ~ ' a ' ~ rd.dhcp_fim) if rd.dhcp_inicio else '—' }}{% if rd.dns %} · DNS {{ rd.dns }}{% endif %}{% if rd.observacao %} · {{ rd.observacao }}{% endif %}</div>
+    {% if r.no_dhcp %}<div class="aviso-topo">IP fixo dentro da faixa do DHCP (risco de conflito): {% for ip, es in r.no_dhcp %}{{ ip }} ({{ es|map(attribute='nome')|join(', ') }}){{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+    {% if r.livres %}<div style="margin:6px 0"><span class="muted">Próximos IPs livres:</span> {% for ip in r.livres %}<code class="ip-livre">{{ ip }}</code> {% endfor %}</div>{% endif %}
+    {% if r.lista %}<table class="resp" style="margin-top:6px"><thead><tr><th>IP</th><th>Equipamento</th><th>MAC</th></tr></thead>
+      <tbody>{% for ip, es in r.lista %}{% for e in es %}<tr><td data-l="IP"><code>{{ ip }}</code></td><td data-l="Equipamento"><a href="/inventario/{{ e.id }}">{{ e.nome }}</a></td><td data-l="MAC" class="muted">{{ e.mac or '' }}</td></tr>{% endfor %}{% endfor %}</tbody></table>{% endif %}
+    <details style="margin-top:8px"><summary class="muted">Editar esta rede</summary>{{ form_rede(rd) }}</details>
+  </details>
+  {% endfor %}
+  {% if not redes %}<p class="muted">Cadastre as faixas de rede (ex.: 192.168.1.0/24, VLAN das câmeras) para ver IPs livres, conflitos e IPs fixos dentro do DHCP.</p>{% endif %}
+  <details style="margin-top:8px" {{ 'open' if request.query_params.get('rede') == 'nova' }}><summary><b>+ Nova rede</b></summary>{{ form_rede(None) }}</details>
+</div>
+
+
+<script>
+(function () {
+  var box = document.getElementById('topo-mapa');
+  if (!box) return;
+  var svg = box.querySelector('svg'), W = parseFloat(svg.getAttribute('width')), z = null;
+  function aplicar() { svg.style.width = (W * z) + 'px'; svg.style.height = 'auto'; }
+  window.topoZoom = function (d) {
+    var caber = Math.min(1, (box.clientWidth - 4) / W);
+    z = d === 0 ? caber : Math.max(0.3, Math.min(2, (z || caber) * (d > 0 ? 1.25 : 0.8)));
+    aplicar();
+  };
+  topoZoom(0);
+})();
+</script>
+{% endblock %}

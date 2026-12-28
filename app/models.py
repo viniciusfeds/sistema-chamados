@@ -404,6 +404,10 @@ TIPOS_EQUIPAMENTO = {
     "computador": "Computador / Notebook",
     "impressora": "Impressora",
     "audio": "Áudio / Caixa de som",
+    "firewall": "Firewall",
+    "link": "Link de internet / ONU",
+    "rack": "Rack / quadro de rede",
+    "nobreak": "Nobreak / fonte",
     "agente": "Agente Nexus (monitoramento local)",
     "outro": "Outro",
 }
@@ -448,11 +452,19 @@ class Equipamento(Base):
     monitor_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     monitor_falhas: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
     monitor_erro: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # topologia: em que equipamento este está ligado (porta e meio)
+    conectado_a_id: Mapped[int | None] = mapped_column(ForeignKey("equipamentos.id", ondelete="SET NULL"), nullable=True,
+                                                       index=True)
+    conectado_porta: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    conexao_tipo: Mapped[str | None] = mapped_column(String(10), nullable=True)
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     unidade = relationship("Unidade")
+    conectado_a = relationship("Equipamento", remote_side=[id], foreign_keys=[conectado_a_id], back_populates="ligados")
+    ligados = relationship("Equipamento", foreign_keys=[conectado_a_id], back_populates="conectado_a",
+                           order_by="Equipamento.nome")
     eventos_monitor = relationship("EventoMonitor", back_populates="equipamento", cascade="all, delete-orphan",
                                    order_by="EventoMonitor.id.desc()")
     chamados = relationship("Chamado", secondary="chamado_equipamentos", back_populates="equipamentos",
@@ -1936,3 +1948,24 @@ class DistDFeControle(Base):
     proxima: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ultima: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resultado: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+# ------------------------------------------------------------------ topologia de rede
+TIPOS_CONEXAO = {"cabo": "Cabo de rede", "poe": "Cabo PoE", "fibra": "Fibra", "wifi": "Wi-Fi", "radio": "Rádio / enlace",
+                 "outro": "Outro"}
+
+
+class RedeUnidade(Base):
+    """Faixa de rede (sub-rede/VLAN) de uma unidade, para controle de IPs."""
+    __tablename__ = "redes_unidade"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    unidade_id: Mapped[int] = mapped_column(ForeignKey("unidades.id", ondelete="CASCADE"), index=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    cidr: Mapped[str] = mapped_column(String(43))               # 192.168.1.0/24
+    vlan: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    gateway: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    dhcp_inicio: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    dhcp_fim: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    dns: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    observacao: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

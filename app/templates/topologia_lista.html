@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Topologia de rede{% endblock %}
+{% block conteudo %}
+<div class="cab"><div><h1>Topologia de rede</h1><div class="muted">Mapa de quem está ligado em quem, por unidade, com a situação do monitoramento e o controle de IPs.</div></div></div>
+<div class="card"><form method="get" class="acoes-orc">
+  <select name="cliente" onchange="this.form.submit()" style="max-width:320px"><option value="">Todos os clientes</option>
+    {% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if f_cliente == c.id }}>{{ c.nome }}</option>{% endfor %}</select></form></div>
+<div class="card" style="padding:0;overflow-x:auto">
+{% if linhas %}
+<table class="resp">
+  <thead><tr><th>Unidade</th><th>Equipamentos</th><th>Ligados no mapa</th><th>Redes</th><th>Offline</th></tr></thead>
+  <tbody>{% for un, r, nredes in linhas %}<tr>
+    <td data-l="Unidade"><a href="/topologia/{{ un.id }}"><b>{{ un.nome }}</b></a><div class="muted">{{ un.cliente.nome if un.cliente else '' }}</div></td>
+    <td data-l="Equipamentos">{{ r.total }}</td>
+    <td data-l="Ligados">{% if r.total %}{{ r.ligados }} de {{ r.total }}{% if r.ligados < r.total %} <span class="muted" style="font-size:.8rem">(falta ligar {{ r.total - r.ligados }})</span>{% endif %}{% else %}—{% endif %}</td>
+    <td data-l="Redes">{{ nredes or '—' }}</td>
+    <td data-l="Offline">{% if r.offline %}<span class="selo" style="background:#B3261E">{{ r.offline }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted" style="padding:16px">Nenhuma unidade.</p>{% endif %}
+</div>
+{% endblock %}

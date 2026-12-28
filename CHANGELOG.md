@@ -1,5 +1,21 @@
 # Histórico de versões
 
+## 1.48.0 — 2026-12-28
+- **Topologia de rede por unidade** (menu Operação → Topologia):
+  - **Ligações**: para cada equipamento, em qual ele está ligado (switch, roteador, NVR…), a porta e o meio (cabo,
+    PoE, fibra, Wi-Fi, rádio) — tudo numa tabela só por unidade. Bloqueia ligação em círculo
+  - **Mapa automático** em árvore com as cores do monitoramento: verde online, vermelho offline, laranja “sem acesso”
+    (depende de um equipamento offline) e cinza não monitorado. Fibra em laranja, Wi-Fi/rádio tracejado, porta em
+    cada ligação. Switch com muitas câmeras vira grade. Zoom e clique no bloco abre o equipamento
+  - **Causa provável**: quando um switch cai, mostra ele como a causa e a lista do que caiu junto
+  - **Redes e IPs**: cadastro das faixas (VLAN, gateway, DHCP, DNS), IPs em uso por rede, próximos IPs livres, aviso
+    de **IP repetido**, IP fixo dentro do DHCP e IP fora das redes cadastradas
+  - **PDF para o cliente** no layout TecnosIT: mapa, lista de equipamentos com onde cada um está ligado e as redes
+    (mapa muito largo vai deitado numa página própria)
+  - No equipamento: “ligado em … porta …”, o que está ligado nele e o atalho para o mapa. No chamado: botão
+    “Topologia da rede” da unidade
+- Novos tipos de equipamento: Firewall, Link de internet / ONU, Rack / quadro de rede, Nobreak / fonte
+
 ## 1.47.2 — 2026-12-26
 - **Fornecedor pelo CNPJ**: no cadastro de fornecedores, digite o CNPJ e a razão social, o nome fantasia, o endereço,
   o e-mail e o telefone vêm da Receita sozinhos (também pelo botão “Buscar CNPJ”). Mostra a situação cadastral.

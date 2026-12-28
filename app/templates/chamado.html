@@ -140,6 +140,7 @@
 
 {% if u.equipe %}
 <div class="card" id="equipamentos">
+  {% if u.equipe and u.pode('inventario') %}<a class="btn peq sec" style="float:right" href="/topologia/{{ ch.unidade_id }}">Topologia da rede</a>{% endif %}
   <h2>Equipamentos {% if ch.equipamentos %}<span class="muted" style="font-weight:400">({{ ch.equipamentos|length }})</span>{% endif %}</h2>
   {% if ch.equipamentos %}
   <div class="equip-chips">

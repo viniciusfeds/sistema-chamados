@@ -99,6 +99,9 @@
       {% elif not eq.usuario %}<span class="muted">Não cadastrado</span>{% endif %}</dd>
     {% if eq.instalacao %}<dt>Instalação</dt><dd>{{ eq.instalacao|data }}</dd>{% endif %}
     <dt>Garantia</dt><dd>{% if g[0] %}<span class="gar gar-{{ g[0] }}">{{ eq.garantia_ate|data }} · {{ g[1] }}</span>{% else %}<span class="muted">Não informada</span>{% endif %}</dd>
+    {% if u.pode('inventario') %}<dt>Na rede</dt><dd>{% if eq.conectado_a %}ligado em <a href="/inventario/{{ eq.conectado_a.id }}">{{ eq.conectado_a.nome }}</a>{% if eq.conectado_porta %} · porta {{ eq.conectado_porta }}{% endif %}{% if eq.conexao_tipo and eq.conexao_tipo != 'cabo' %} · {{ TIPOS_CONEXAO[eq.conexao_tipo] }}{% endif %}{% else %}<span class="muted">ligação não cadastrada</span>{% endif %}
+      {% set lig = eq.ligados|selectattr('ativo')|list %}{% if lig %}<div class="muted" style="font-size:.85rem">{{ lig|length }} ligado(s) nele: {{ lig|map(attribute='nome')|join(', ') }}</div>{% endif %}
+      <div><a href="/topologia/{{ eq.unidade_id }}">Ver no mapa da rede</a></div></dd>{% endif %}
   </dl>
   {% if eq.observacoes %}<h2>Observações</h2><p>{{ eq.observacoes|fmt }}</p>{% endif %}
 </div>
