@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 1.48.2 — 2026-12-30
+- Correção da NF-e recusada com 225 / “não passou no leiaute”: caracteres que o leiaute não aceita, comuns em
+  descrições copiadas do site do fornecedor ou do Word — travessão (–), aspas curvas (“ ”), reticências (…), espaço
+  especial — agora são trocados pelo equivalente simples (-, ", ...) no XML. O cadastro e o orçamento não mudam
+
 ## 1.48.1 — 2026-12-30
 - Correção da NF-e recusada com **225 “Falha no Schema XML”**: textos cortados no tamanho máximo (descrição do produto
   com mais de 120 letras, nome, endereço) podiam terminar com espaço, o que o leiaute não aceita. Agora são aparados.

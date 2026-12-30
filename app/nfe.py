@@ -80,7 +80,27 @@ def _limpo(s, n) -> str:
     """Texto como o leiaute pede: sem quebras, sem espaços duplos e sem espaço no começo/fim (também depois de
     cortar no tamanho máximo — um espaço no fim derruba o XML com 225 'Falha no Schema')."""
     s = re.sub(r"[\x00-\x1f\x7f]", " ", str(s or ""))
+    s = "".join(_latin1(c) for c in s)
     return " ".join(s.split())[:n].strip()
+
+
+_TROCAS = {"\u2013": "-", "\u2014": "-", "\u2012": "-", "\u2010": "-", "\u2011": "-", "\u2212": "-",
+           "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u201c": '"', "\u201d": '"',
+           "\u201e": '"', "\u2026": "...", "\u2022": "-", "\u00a0": " ", "\u2009": " ", "\u202f": " ",
+           "\u2122": "TM", "\u20ac": "EUR", "\u2033": '"', "\u2032": "'", "\u00ad": ""}
+
+
+def _latin1(c: str) -> str:
+    """O leiaute só aceita letras até U+00FF: travessão, aspas curvas, reticências etc. viram o equivalente simples
+    (o Word e os sites de fornecedor colocam esses caracteres nas descrições)."""
+    if ord(c) <= 0xFF:
+        return c
+    if c in _TROCAS:
+        return _TROCAS[c]
+    import unicodedata
+    base = unicodedata.normalize("NFKD", c)
+    base = "".join(x for x in base if ord(x) <= 0xFF and not unicodedata.combining(x))
+    return base or ""
 
 
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")

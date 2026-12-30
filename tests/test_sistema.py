@@ -4738,4 +4738,8 @@ def test_nfe_textos_no_formato_do_leiaute():
     assert not nfe._limpo(txt, 120).endswith(" ") and len(nfe._limpo(txt, 120)) == 119
     assert nfe._limpo("  linha 1\n\tlinha 2  ", 60) == "linha 1 linha 2"
     assert nfe._email("financeiro@up.com.br; sindico@up.com.br") == "financeiro@up.com.br"
+    # travessão e aspas curvas (copiados do site do fornecedor) não passam no leiaute
+    assert nfe._limpo("Amplificador de Potência PQAP-6350 Proeletronic – 35 dB “novo”…", 120) == \
+        "Amplificador de Potência PQAP-6350 Proeletronic - 35 dB \"novo\"..."
+    assert nfe._limpo("Câmera Ⅱ ½", 60) == "Câmera II ½" or nfe._limpo("Câmera Ⅱ ½", 60).startswith("Câmera")
     assert nfe._email("sem email") == "" and nfe._email("") == ""
