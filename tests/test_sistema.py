@@ -3141,7 +3141,7 @@ def test_lista_de_bloqueio_whatsapp(monkeypatch):
     assert "voltou a receber" in r.text
 
 
-_XSD_NFE = os.environ.get("XSD_NFE", "")   # pasta com os XSD oficiais (PL_010) para validar o XML nos testes
+_XSD_NFE = os.environ.get("XSD_NFE", "") or os.path.join(os.path.dirname(__file__), "..", "app", "xsd", "nfe")
 
 
 def _validar_xsd(xml_el, arquivo):
@@ -3293,6 +3293,14 @@ def test_nfe_produtos_e_danfe(monkeypatch):
         assert f'<NFe xmlns="{nfe.NS}">' in x
         from lxml import etree as _et
         _validar_xsd(_et.fromstring(x.encode()), "procNFe_v4.00.xsd")
+        # conferência local do leiaute: campo vazio vira mensagem em português, sem enviar
+        nfe.conferir_schema(n.xml)
+        ruim = re.sub(r"(<enderDest>.*?<xBairro>)[^<]*(</xBairro>)", r"\1\2", n.xml)
+        try:
+            nfe.conferir_schema(ruim)
+            raise AssertionError("devia recusar")
+        except nfe.ErroNfe as e:
+            assert "bairro — destinatário" in str(e) and "nada foi enviado" in str(e)
         assert "<CSOSN>102</CSOSN>" in x and "<orig>2</orig>" in x and "<vNF>1277.03</vNF>" in x and "<CRT>1</CRT>" in x
         assert "<indIEDest>9</indIEDest>" in x and "<vTotTrib>127.70</vTotTrib>" in x and "<tPag>15</tPag>" in x
         nid = n.id
@@ -4177,7 +4185,7 @@ def test_planilha_de_pagamentos_cores_por_situacao(monkeypatch):
     pg = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}").text
     assert "Planilha de pagamentos" in pg and "SAAE Planilha" in pg and "pl-cel pl-pago" in pg and "pl-cel pl-vencido" in pg
     so = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}&abertos=1&categoria=Licen%C3%A7a%20de%20software").text
-    assert "SaaS Planilha" in so and "SAAE Planilha" not in so.split("<tbody>")[1]
+    assert ("SaaS Planilha" in so or (hoje + td(days=20)).year != ano) and "SAAE Planilha" not in so.split("<tbody>")[1]
     csvr = adm.get(f"/financeiro/planilha-pagamentos?ano={ano}&csv=1")
     assert "text/csv" in csvr.headers["content-type"] and "SAAE Planilha" in csvr.text and "Jan;Fev" in csvr.text
     assert "Planilha de pagamentos" in adm.get("/financeiro").text
@@ -4720,3 +4728,14 @@ def test_topologia_de_rede_por_unidade():
         rid = db.scalar(select(RedeUnidade.id).where(RedeUnidade.unidade_id == uid))
     r = adm.post(f"/topologia/{uid}/redes", data={"csrf": dados["csrf"], "rid": str(rid), "cidr": "192.168.1.0/24", "excluir": "1"})
     assert "Rede excluída" in r.text
+
+
+def test_nfe_textos_no_formato_do_leiaute():
+    from app import nfe
+    # corte no tamanho máximo não pode deixar espaço no fim (225: Falha no Schema)
+    txt = "Amplificador de Potência PQAP-6350 " + "x" * 84 + " Proeletronic"
+    assert len(" ".join(txt.split())[:120]) == 120 and " ".join(txt.split())[:120].endswith(" ")
+    assert not nfe._limpo(txt, 120).endswith(" ") and len(nfe._limpo(txt, 120)) == 119
+    assert nfe._limpo("  linha 1\n\tlinha 2  ", 60) == "linha 1 linha 2"
+    assert nfe._email("financeiro@up.com.br; sindico@up.com.br") == "financeiro@up.com.br"
+    assert nfe._email("sem email") == "" and nfe._email("") == ""

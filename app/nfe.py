@@ -7,16 +7,19 @@ Também: consulta pela chave, cancelamento (evento 110111) e status do serviço.
 import base64
 import copy
 import hashlib
+import logging
 import random
 import re
 import ssl
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from lxml import etree
 
 from . import certificado, config
+log = logging.getLogger("nexus.nfe")
 
 NS = "http://www.portalfiscal.inf.br/nfe"
 DS = "http://www.w3.org/2000/09/xmldsig#"
@@ -74,8 +77,73 @@ def _dig(s) -> str:
 
 
 def _limpo(s, n) -> str:
-    s = re.sub(r"[\x00-\x1f]", " ", str(s or ""))
-    return " ".join(s.split())[:n]
+    """Texto como o leiaute pede: sem quebras, sem espaços duplos e sem espaço no começo/fim (também depois de
+    cortar no tamanho máximo — um espaço no fim derruba o XML com 225 'Falha no Schema')."""
+    s = re.sub(r"[\x00-\x1f\x7f]", " ", str(s or ""))
+    return " ".join(s.split())[:n].strip()
+
+
+_RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def _email(v) -> str:
+    """Primeiro e-mail válido do campo (o cadastro às vezes tem vários, separados por ; , ou espaço)."""
+    m = _RE_EMAIL.search(v or "")
+    return m.group(0)[:60] if m and len(m.group(0)) <= 60 else ""
+
+
+XSD_DIR = Path(__file__).resolve().parent / "xsd" / "nfe"
+_esquemas = {}
+NOMES_CAMPO = {"xProd": "descrição do produto", "xNome": "nome / razão social", "xLgr": "rua", "nro": "número",
+               "xCpl": "complemento", "xBairro": "bairro", "cMun": "código IBGE do município", "xMun": "município",
+               "UF": "UF", "CEP": "CEP", "fone": "telefone", "email": "e-mail", "IE": "inscrição estadual",
+               "CNPJ": "CNPJ", "CPF": "CPF", "NCM": "NCM", "CEST": "CEST", "CFOP": "CFOP", "uCom": "unidade",
+               "uTrib": "unidade", "cProd": "código do produto", "qCom": "quantidade", "vUnCom": "valor unitário",
+               "vProd": "valor do produto", "vDesc": "desconto", "infCpl": "informações complementares",
+               "natOp": "natureza da operação", "xFant": "nome fantasia", "xContato": "contato do responsável técnico"}
+PARTES = {"emit": "emitente (Configurações da empresa)", "dest": "destinatário (cadastro fiscal do cliente)",
+          "infAdic": "informações complementares", "infRespTec": "responsável técnico (Configurações da empresa)",
+          "ide": "identificação da nota", "pag": "pagamento", "total": "totais"}
+
+
+def conferir_schema(texto: str, arquivo="nfe_v4.00.xsd"):
+    """Confere o XML com o XSD oficial antes de enviar. Erro em português dizendo o campo e onde."""
+    try:
+        if arquivo not in _esquemas:
+            _esquemas[arquivo] = etree.XMLSchema(etree.parse(str(XSD_DIR / arquivo)))
+        esq = _esquemas[arquivo]
+    except (OSError, etree.XMLSchemaParseError):
+        log.warning("XSD da NF-e indisponível; seguindo sem conferir o leiaute")
+        return
+    doc = etree.fromstring(texto.encode("utf-8"), etree.XMLParser(resolve_entities=False, no_network=True))
+    if esq.validate(doc):
+        return
+    msgs = []
+    for err in list(esq.error_log)[:3]:
+        try:
+            achados = doc.xpath(err.path) if err.path else []
+        except etree.XPathError:
+            achados = []
+        el = achados[0] if achados and isinstance(achados[0], etree._Element) else None
+        if el is None:
+            m = re.search(r"Element '(?:\{[^}]*\})?(\w+)'", err.message or "")
+            msgs.append(NOMES_CAMPO.get(m.group(1), m.group(1)) if m else (err.message or "")[:120])
+            continue
+        campo, onde = etree.QName(el).localname, ""
+        for anc in el.iterancestors():
+            nome = etree.QName(anc).localname
+            if nome == "det":
+                onde = f"produto {anc.get('nItem') or ''}".strip()
+                break
+            if nome in PARTES:
+                onde = PARTES[nome]
+                break
+        valor = (el.text or "").strip() if len(el) == 0 else ""
+        falta = "Missing child" in (err.message or "")
+        rot = NOMES_CAMPO.get(campo, campo)
+        msgs.append(f"{rot}{' — ' + onde if onde else ''}" + (" (faltam campos)" if falta else
+                    f" (valor: “{valor[:60]}”)" if valor else " (vazio)"))
+    raise ErroNfe("O XML não passou no leiaute oficial da NF-e; nada foi enviado. Confira: " + "; ".join(msgs) + ".")
 
 
 def _v2(centavos) -> str:
@@ -241,9 +309,9 @@ def montar_nfe(n, agora=None) -> etree._Element:
     _sub(de, "indIEDest", "1" if n.dest_contribuinte else "9")
     if n.dest_contribuinte:
         _sub(de, "IE", ie)
-    email = (cf.email or "").split(",")[0].strip()
-    if "@" in email:
-        _sub(de, "email", email[:60])
+    email = _email(cf.email)
+    if email:
+        _sub(de, "email", email)
     # itens
     for k, it in enumerate(n.itens, 1):
         det = _sub(inf, "det", nItem=str(k))
@@ -309,7 +377,7 @@ def montar_nfe(n, agora=None) -> etree._Element:
     rt = _sub(inf, "infRespTec")
     _sub(rt, "CNPJ", _dig(config.EMPRESA_CNPJ))
     _sub(rt, "xContato", _limpo(config.EMPRESA_RAZAO, 60))
-    _sub(rt, "email", (config.EMPRESA_EMAIL or "contato@tecnosit.com.br")[:60])
+    _sub(rt, "email", _email(config.EMPRESA_EMAIL) or "contato@tecnosit.com.br")
     fone = _dig(config.EMPRESA_TELEFONE)
     _sub(rt, "fone", (fone[2:] if fone.startswith("55") and len(fone) > 11 else fone) or "1100000000")
     return raiz
@@ -458,6 +526,7 @@ def transmitir(n):
     nfe = assinar(montar_nfe(n), f"NFe{n.chave}")
     n.xml = etree.tostring(nfe, encoding="unicode")
     conferir_assinatura(n.xml)
+    conferir_schema(n.xml)
     # enviNFe como texto: a NFe vai exatamente como foi assinada, com o próprio xmlns (senão a SEFAZ calcula a
     # assinatura sobre outro texto e recusa com 297 "Assinatura difere do calculado")
     env = (f'<enviNFe xmlns="{NS}" versao="4.00"><idLote>{str(n.id or n.numero)[-15:]}</idLote>'

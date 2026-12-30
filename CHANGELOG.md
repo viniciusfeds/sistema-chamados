@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## 1.48.1 — 2026-12-30
+- Correção da NF-e recusada com **225 “Falha no Schema XML”**: textos cortados no tamanho máximo (descrição do produto
+  com mais de 120 letras, nome, endereço) podiam terminar com espaço, o que o leiaute não aceita. Agora são aparados.
+  E-mail do destinatário: usa o primeiro e-mail válido do cadastro (quando há vários separados por “;”)
+- **Conferência do leiaute antes de enviar**: o Nexus confere o XML com o XSD oficial da NF-e (pacote PL_010) antes de
+  mandar à SEFAZ. Se algo estiver fora do padrão, não envia e diz em português qual campo e onde (ex.: “bairro —
+  destinatário (vazio)”, “descrição do produto — produto 2”)
+- Teste da planilha de pagamentos ajustado para a virada do ano
+
 ## 1.48.0 — 2026-12-28
 - **Topologia de rede por unidade** (menu Operação → Topologia):
   - **Ligações**: para cada equipamento, em qual ele está ligado (switch, roteador, NVR…), a porta e o meio (cabo,

@@ -1,0 +1,1 @@
+Esquemas XSD oficiais da NF-e (Portal Nacional da NF-e, pacote PL_010i), usados para conferir o XML antes de enviar à SEFAZ.
