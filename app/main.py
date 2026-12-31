@@ -176,7 +176,12 @@ def _opts_chamado():
 
 
 def base_url(request) -> str:
-    return config.URL_PUBLICA or str(request.base_url).rstrip("/")
+    """Endereço público para links. URL_PUBLICA com http e acesso por https (Cloudflare): usa https."""
+    from .doisfatores import origem
+    try:
+        return origem(request)
+    except Exception:  # noqa: BLE001
+        return (config.URL_PUBLICA or str(request.base_url)).rstrip("/")
 
 
 def link_acompanhar(request, ch) -> str:

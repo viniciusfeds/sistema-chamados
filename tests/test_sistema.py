@@ -4789,3 +4789,18 @@ def test_dashboard_numeros_da_empresa():
     pg = tec.get("/dashboard").text
     assert "Chamados abertos" in pg and "Monitoramento" in pg
     assert "A receber" not in pg and "Fluxo de caixa" not in pg and "Equipe · RH" not in pg
+
+
+def test_origem_https_atras_do_cloudflare(monkeypatch):
+    from types import SimpleNamespace as N
+    from app import config, doisfatores
+    req = lambda h: N(headers=h, base_url="http://app.tecnosit.com.br/")
+    monkeypatch.setattr(config, "URL_PUBLICA", "http://app.tecnosit.com.br")
+    assert doisfatores.origem(req({})) == "http://app.tecnosit.com.br"
+    assert doisfatores.origem(req({"x-forwarded-proto": "https"})) == "https://app.tecnosit.com.br"
+    assert doisfatores.origem(req({"cf-visitor": '{"scheme":"https"}'})) == "https://app.tecnosit.com.br"
+    assert doisfatores.origem(req({"origin": "https://app.tecnosit.com.br"})) == "https://app.tecnosit.com.br"
+    assert doisfatores.origens_aceitas(req({})) == ["https://app.tecnosit.com.br", "http://app.tecnosit.com.br"]
+    assert doisfatores.rp_id(req({})) == "app.tecnosit.com.br"
+    monkeypatch.setattr(config, "URL_PUBLICA", "")
+    assert doisfatores.origem(req({"x-forwarded-proto": "https"})) == "https://app.tecnosit.com.br"

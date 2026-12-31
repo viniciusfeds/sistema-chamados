@@ -104,15 +104,30 @@ def exigido_para(u) -> bool:
 
 
 # ------------------------------------------------------------------ WebAuthn
+def _https_pela_frente(request) -> bool:
+    """O navegador está em https? Atrás do Cloudflare Tunnel o container recebe http; o Cloudflare avisa pelos
+    cabeçalhos X-Forwarded-Proto / CF-Visitor, e o navegador manda o Origin."""
+    if (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower() == "https":
+        return True
+    if '"https"' in (request.headers.get("cf-visitor") or ""):
+        return True
+    return (request.headers.get("origin") or "").lower().startswith("https://")
+
+
 def origem(request) -> str:
-    """Endereço que o navegador está usando (o Cloudflare entrega http ao container; vale o URL_PUBLICA)."""
-    if config.URL_PUBLICA:
-        return config.URL_PUBLICA.rstrip("/")
-    base = str(request.base_url).rstrip("/")
-    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
-    if proto == "https" and base.startswith("http://"):
+    """Endereço que o navegador está usando. Vale o URL_PUBLICA, mas se ele estiver com http e o acesso vier por
+    https (Cloudflare), usa https — senão o Face ID/digital recusa ("Unexpected client data origin")."""
+    base = (config.URL_PUBLICA or str(request.base_url)).rstrip("/")
+    if base.startswith("http://") and _https_pela_frente(request):
         base = "https://" + base[7:]
     return base
+
+
+def origens_aceitas(request) -> list[str]:
+    """O mesmo endereço em https e http (quem decide a segurança é o rp_id, o domínio)."""
+    host = urlparse(origem(request))
+    resto = host.netloc
+    return [f"https://{resto}", f"http://{resto}"]
 
 
 def rp_id(request) -> str:
@@ -147,7 +162,7 @@ def concluir_cadastro(request, credencial: dict):
     d = _tirar(request, "wa_cad")
     try:
         v = verify_registration_response(credential=credencial, expected_challenge=base64url_to_bytes(d["d"]),
-                                         expected_rp_id=rp_id(request), expected_origin=origem(request),
+                                         expected_rp_id=rp_id(request), expected_origin=origens_aceitas(request),
                                          require_user_verification=True)
     except Exception as e:  # noqa: BLE001
         raise ErroDoisFatores(f"Não foi possível cadastrar: {e}")
@@ -176,7 +191,7 @@ def concluir_login(request, credencial: dict, buscar_chave, chave_sessao="wa_log
         raise ErroDoisFatores("Este aparelho não está cadastrado. Entre com a senha e cadastre em Minha conta.")
     try:
         v = verify_authentication_response(credential=credencial, expected_challenge=base64url_to_bytes(d["d"]),
-                                           expected_rp_id=rp_id(request), expected_origin=origem(request),
+                                           expected_rp_id=rp_id(request), expected_origin=origens_aceitas(request),
                                            credential_public_key=base64url_to_bytes(ch.chave_publica),
                                            credential_current_sign_count=ch.contador or 0,
                                            require_user_verification=True)

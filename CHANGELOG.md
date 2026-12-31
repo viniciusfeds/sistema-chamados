@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 1.49.1 — 2026-12-31
+- Correção do cadastro do Face ID / digital / Windows Hello: “Unexpected client data origin https://…, expected
+  http://…”. Atrás do Cloudflare o Nexus recebe o acesso como http; agora reconhece que o navegador está em https
+  (pelos avisos do Cloudflare e do próprio navegador), mesmo com o endereço público configurado com http. Os links
+  enviados por e-mail e WhatsApp também passam a sair com https nesse caso
+
 ## 1.49.0 — 2026-12-31
 - **Dashboard** (primeiro item do menu): os números da empresa numa página, com período (hoje, este mês, 90 dias,
   ano) e filtro por cliente. Cada número leva à tela de onde ele vem
