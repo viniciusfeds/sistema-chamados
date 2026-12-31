@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 1.50.1 — 2026-12-31
+- **Relógio da sessão** no alto da tela, ao lado de “Ocultar valores”: contagem regressiva do tempo que falta para a
+  sessão encerrar (fica laranja nos últimos 5 minutos e vermelho no último). Clicar nele renova a sessão. Aparece para
+  todos os usuários quando o tempo de sessão está ligado
+
 ## 1.50.0 — 2026-12-31
 - **Tempo de sessão** (Configurações → Segurança do acesso):
   - **Encerrar depois de X minutos sem uso** (padrão 60; 0 = não encerra). Sem clicar, digitar ou abrir página nesse

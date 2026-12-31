@@ -115,10 +115,14 @@ function recolherMenu() {
 </script>
 {% endif %}
 <main>
-{% if u and u.papel == 'admin' %}<div class="barra-topo" id="barra-valores" hidden>
-  <button type="button" class="btn-olho" id="btn-valores" aria-pressed="false" onclick="alternarValores()">
+{% set tem_relogio = u and (config.SESSAO_INATIVIDADE_MIN|int > 0 or config.SESSAO_MAXIMA_HORAS|float > 0) %}
+{% if u and (u.papel == 'admin' or tem_relogio) %}<div class="barra-topo" id="barra-valores" {{ '' if tem_relogio else 'hidden' }}>
+  {% if tem_relogio %}<button type="button" class="btn-olho relogio-sessao" id="relogio-sessao" title="Tempo até a sessão encerrar por inatividade. Clique para renovar." aria-label="Tempo até a sessão encerrar. Clique para renovar.">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+    <span id="relogio-sessao-txt" aria-live="off">{{ '%d:%02d'|format(((sessao_restante or 0) // 60), ((sessao_restante or 0) % 60)) }}</span></button>{% endif %}
+  {% if u.papel == 'admin' %}<button type="button" class="btn-olho" id="btn-valores" aria-pressed="false" onclick="alternarValores()" hidden>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="M3 3l18 18"/></svg>
-    <span id="btn-valores-txt">Exibir valores</span></button>
+    <span id="btn-valores-txt">Exibir valores</span></button>{% endif %}
 </div>{% endif %}
 {% if u and u.equipe and u.pode('inventario') %}
 <div class="alerta-oc" id="alerta-oc" {{ 'hidden' if not (alerta_oc and alerta_oc[0]) }}>
@@ -142,8 +146,8 @@ function recolherMenu() {
   }
   window.alternarValores = function () { var v = !visiveis(); try { sessionStorage.setItem(CH, v ? '1' : '0'); } catch (e) {} aplicar(v); };
   aplicar(visiveis());
-  var barra = document.getElementById('barra-valores');
-  if (barra && (document.body.classList.contains('area-fin') || document.querySelector('.rs'))) barra.hidden = false;
+  var barra = document.getElementById('barra-valores'), b0 = document.getElementById('btn-valores');
+  if (barra && b0 && (document.body.classList.contains('area-fin') || document.querySelector('.rs'))) { barra.hidden = false; b0.hidden = false; }
 })();
 </script>
 <script>
@@ -251,6 +255,22 @@ function recolherMenu() {
     }, {passive: true});
   });
   document.getElementById('sessao-continuar').onclick = renovar;
+  var rel = document.getElementById('relogio-sessao'), relTxt = document.getElementById('relogio-sessao-txt');
+  if (rel) rel.onclick = function () { renovar(); };
+  function fmt(s) {
+    s = Math.max(0, Math.round(s));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+  }
+  function tique() {
+    if (!rel) return;
+    var falta = (fim - Date.now()) / 1000;
+    relTxt.textContent = fmt(falta);
+    rel.classList.toggle('pouco', falta <= 300 && falta > 60);
+    rel.classList.toggle('acabando', falta <= 60);
+  }
+  tique();
+  setInterval(tique, 1000);
   setInterval(function () {
     var falta = Math.round((fim - Date.now()) / 1000);
     if (falta <= 75 && falta > 0 && aviso.hidden) {

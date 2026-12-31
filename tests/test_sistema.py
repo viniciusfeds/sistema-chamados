@@ -4816,6 +4816,8 @@ def test_sessao_encerra_por_inatividade(monkeypatch):
     monkeypatch.setattr(auth, "relogio", lambda: agora[0])
     pg = c.get("/dashboard", headers={"Accept": "text/html"}).text
     assert 'id="sessao-aviso"' in pg and "Continuar conectado" in pg
+    assert 'id="relogio-sessao"' in pg and re.search(r'relogio-sessao-txt" aria-live="off">(10:00|9:5\d)<', pg)
+    assert 'id="relogio-sessao"' in entrar("tec@t.com").get("/", headers={"Accept": "text/html"}).text
     assert 540 < c.get("/sessao/estado").json()["restante"] <= 600
     # consultas automáticas (contadores) não renovam
     agora[0] += 400
@@ -4846,4 +4848,4 @@ def test_sessao_encerra_por_inatividade(monkeypatch):
     c3 = entrar("admin@t.com")
     agora[0] += 10 ** 6
     pg = c3.get("/dashboard", headers={"Accept": "text/html"}).text
-    assert "Dashboard" in pg and 'id="sessao-aviso"' not in pg and c3.get("/sessao/estado").json()["restante"] is None
+    assert "Dashboard" in pg and 'id="sessao-aviso"' not in pg and 'id="relogio-sessao"' not in pg and c3.get("/sessao/estado").json()["restante"] is None
