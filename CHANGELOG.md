@@ -1,5 +1,22 @@
 # Histórico de versões
 
+## 1.49.0 — 2026-12-31
+- **Dashboard** (primeiro item do menu): os números da empresa numa página, com período (hoje, este mês, 90 dias,
+  ano) e filtro por cliente. Cada número leva à tela de onde ele vem
+  - **Precisa de atenção**: equipamentos offline, chamados com SLA estourado, títulos de clientes vencidos e o que
+    espera a sua aprovação (pedidos de compra, Pix agendados, pagamentos no banco)
+  - **Financeiro**: recebido no período comparado com o período anterior, a receber e a pagar nos próximos 30 dias
+    (com folha e despesas recorrentes previstas), saldo previsto e receita recorrente dos contratos
+  - **Fluxo de caixa** dos últimos 6 meses (recebido x pago) e **próximos pagamentos**
+  - **Chamados**: abertos, SLA de solução, tempo médio, satisfação, preventivas do mês e chamados por técnico
+  - **Clientes mais rentáveis** do mês (e os com custo acima do contrato) e **contratos** (ativos, reajuste a fazer,
+    terminando em 60 dias)
+  - **Monitoramento**, **compras e estoque**, **fiscal** do mês (NFS-e, NF-e, rejeitadas, imposto estimado) e
+    **equipe/RH** (folha, salários pagos, adiantamentos, Pix agendados, benefícios)
+  - Técnico vê só a parte de operação (chamados, monitoramento, compras); o financeiro é só do administrador. O
+    botão “Ocultar valores” também esconde os valores do dashboard
+- Configurações → Dashboard: alíquota efetiva do Simples para o imposto estimado (0 = não mostra)
+
 ## 1.48.2 — 2026-12-30
 - Correção da NF-e recusada com 225 / “não passou no leiaute”: caracteres que o leiaute não aceita, comuns em
   descrições copiadas do site do fornecedor ou do Word — travessão (–), aspas curvas (“ ”), reticências (…), espaço

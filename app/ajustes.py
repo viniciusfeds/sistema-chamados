@@ -237,6 +237,12 @@ SECOES = [
               opcoes={"claude-sonnet-5-5": "Claude Sonnet 5.5 (recomendado)", "claude-haiku-5-5": "Claude Haiku 5.5 (econômico)",
                       "claude-opus-5-5": "Claude Opus 5.5 (mais capaz, mais caro)"}),
     ]),
+    ("dashboard", "Dashboard",
+     "Página com os números da empresa (menu Dashboard).", [
+        Campo("DASH_ALIQUOTA_SIMPLES", "Alíquota efetiva do Simples Nacional (%) para o imposto estimado", "num",
+              "Usada só para mostrar no Dashboard o imposto estimado das notas do mês. 0 = não mostrar. "
+              "A alíquota efetiva está no PGDAS / com o seu contador.", minimo=0, maximo=33),
+    ]),
     ("compras", "Compras",
      "Solicitações de material dos técnicos, cotação com fornecedores por e-mail e registro das compras.", [
         Campo("COMPRAS_LIMITE_APROVACAO", "Solicitação até este valor (R$) é aprovada sem você", "num",

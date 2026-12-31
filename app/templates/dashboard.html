@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block titulo %}Dashboard{% endblock %}
+{% macro falhou() %}<p class="muted">Não deu para calcular este bloco agora.</p>{% endmacro %}
+{% block conteudo %}
+{% set a = d.atencao %}
+<div class="dash">
+<div class="cab" style="align-items:flex-end">
+  <div><h1>Dashboard</h1><div class="muted">Os números da empresa numa página · {{ hoje|data }}</div></div>
+  <form method="get" class="dash-filtros">
+    <nav class="dash-periodo" aria-label="Período">
+      {% for k, r in periodos.items() %}<a href="?periodo={{ k }}{{ ('&cliente=' ~ f_cliente) if f_cliente }}" class="{{ 'sel' if periodo == k }}" {{ 'aria-current=page' if periodo == k }}>{{ r }}</a>{% endfor %}
+    </nav>
+    <input type="hidden" name="periodo" value="{{ periodo }}">
+    <label class="muted">Cliente <select name="cliente" onchange="this.form.submit()">
+      <option value="">Todos</option>{% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if f_cliente == c.id }}>{{ c.nome }}</option>{% endfor %}</select></label>
+  </form>
+</div>
+
+{% if not a.erro %}
+<section class="dash-atencao" aria-label="Precisa de atenção">
+  <a href="/inventario/ocorrencias" class="{{ 'alerta' if a.offline else 'ok' }}"><b>{% if a.offline %}{{ a.offline }} equipamento(s) offline{% else %}Todos os equipamentos online{% endif %}</b>
+    <span>{% if a.offline %}em {{ a.offline_unidades }} unidade(s){% else %}monitoramento sem alertas{% endif %}</span></a>
+  <a href="/?parado=1" class="{{ 'laranja' if a.sla else 'ok' }}"><b>{% if a.sla %}{{ a.sla }} chamado(s) com SLA estourado{% else %}Nenhum SLA estourado{% endif %}</b>
+    <span>{% if a.sla %}o mais antigo aberto há {{ a.sla_mais_antigo }} dia(s){% else %}chamados abertos dentro do prazo{% endif %}</span></a>
+  {% if d.admin %}
+  <a href="/financeiro/receber?situacao=vencido" class="{{ 'vermelho' if a.vencidos else 'ok' }}"><b>{% if a.vencidos %}{{ a.vencidos }} título(s) de clientes vencido(s){% else %}Nenhum cliente em atraso{% endif %}</b>
+    <span>{% if a.vencidos %}{{ a.vencidos_valor|rs }} em atraso{% else %}contas a receber em dia{% endif %}</span></a>
+  <a href="{{ '/compras?aba=solicitacoes&status=solicitada' if a.aprovar.compras else ('/rh/folha#agendados' if a.aprovar.pix else '/financeiro/pagar') }}" class="{{ 'azul' if a.aprovar.total else 'ok' }}"><b>{% if a.aprovar.total %}{{ a.aprovar.total }} item(ns) para você aprovar{% else %}Nada esperando aprovação{% endif %}</b>
+    <span>{% if a.aprovar.total %}{{ a.aprovar.compras }} compra(s) · {{ a.aprovar.pix }} Pix agendado(s) · {{ a.aprovar.banco }} no banco{% else %}compras, Pix e pagamentos{% endif %}</span></a>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if d.admin %}{% set f = d.financeiro %}
+<section class="dash-kpis" aria-label="Financeiro">
+  {% if f.erro %}<div class="k">{{ falhou() }}</div>{% else %}
+  <a class="k" href="/financeiro/receber?situacao=pago"><small>Recebido · {{ periodos[periodo]|lower }}</small><b>{{ f.faturamento|rs }}</b>
+    <span>{% if f.variacao is not none %}<em class="{{ 'up' if f.variacao >= 0 else 'dn' }}">{{ '▲' if f.variacao >= 0 else '▼' }} {{ f.variacao|abs }}%</em> vs. {{ f.comparacao }}{% else %}sem base de comparação{% endif %}</span></a>
+  <a class="k" href="/financeiro/receber"><small>A receber · 30 dias</small><b>{{ f.a_receber|rs }}</b><span>{{ f.receber_qtd }} título(s){% if f.receber_vencidos %} · <em class="dn">{{ f.receber_vencidos }} vencido(s)</em>{% endif %}</span></a>
+  <a class="k" href="/financeiro/agenda-pagamentos"><small>A pagar · 30 dias</small><b>{{ f.a_pagar|rs }}</b><span>{{ f.pagar_qtd }} pagamento(s){{ ' · folha incluída' if f.folha_incluida }}</span></a>
+  <div class="k"><small>Saldo previsto · 30 dias</small><b class="{{ 'up' if f.saldo >= 0 else 'dn' }}">{{ f.saldo|rs }}</b><span>a receber − a pagar</span></div>
+  <a class="k" href="/financeiro/contratos"><small>Receita recorrente</small><b>{{ f.recorrente|rs }}</b><span>{{ f.contratos }} contrato(s) ativo(s) por mês</span></a>
+  {% endif %}
+</section>
+
+<div class="dash-linha">
+  {% set fl = d.fluxo %}
+  <section class="card dash-larga">
+    <h2>Fluxo de caixa · últimos 6 meses <a href="/financeiro/planilha-pagamentos">Planilha</a></h2>
+    {% if fl.erro %}{{ falhou() }}{% elif fl.vazio %}<p class="muted">Ainda não há recebimentos ou pagamentos baixados nesses meses.</p>{% else %}
+    <svg viewBox="0 0 640 220" width="100%" role="img" aria-label="Entradas{{ '' if fl.so_entradas else ' e saídas' }} por mês nos últimos 6 meses" class="dash-graf">
+      <g stroke="#EFEFEF">{% for i in range(3) %}<line x1="56" y1="{{ 40 + i * 50 }}" x2="632" y2="{{ 40 + i * 50 }}"/>{% endfor %}<line x1="56" y1="190" x2="632" y2="190" stroke="#CFCFCF"/></g>
+      <g font-size="11" fill="#5F5F5F" class="rs-svg">{% for m in fl.marcas %}<text x="0" y="{{ 44 + loop.index0 * 50 }}">{{ (m / 100)|round|int|brl_num|replace(',00', '') }}</text>{% endfor %}</g>
+      {% for x in fl.meses %}{% set cx = 104 + loop.index0 * 96 %}
+        <rect x="{{ cx - 34 }}" y="{{ 190 - x.h_ent }}" width="30" height="{{ x.h_ent }}" rx="3" fill="#F2560C"><title>{{ x.mes }} — entradas {{ x.entradas|brl }}</title></rect>
+        {% if not fl.so_entradas %}<rect x="{{ cx }}" y="{{ 190 - x.h_sai }}" width="30" height="{{ x.h_sai }}" rx="3" fill="#4B5563"><title>{{ x.mes }} — saídas {{ x.saidas|brl }}</title></rect>{% endif %}
+        <text x="{{ cx - 2 }}" y="208" font-size="12" fill="#2B2B2B" text-anchor="middle">{{ x.mes }}</text>
+      {% endfor %}
+    </svg>
+    <div class="dash-legenda"><span><i style="background:#F2560C"></i>Entradas (recebido)</span>{% if not fl.so_entradas %}<span><i style="background:#4B5563"></i>Saídas (pago)</span>{% else %}<span class="muted">Saídas não são separadas por cliente.</span>{% endif %}</div>
+    {% endif %}
+  </section>
+  <section class="card dash-lateral">
+    <h2>Próximos pagamentos <a href="/financeiro/agenda-pagamentos">Agenda</a></h2>
+    {% if f.erro %}{{ falhou() }}{% elif not f.saidas %}<p class="muted">Nada a pagar nos próximos 30 dias.</p>{% else %}
+    {% for e in f.saidas[:6] %}<a class="dash-row" href="{{ e.link }}"><span><b class="{{ 'dn' if e.data < hoje }}">{{ e.data.strftime('%d/%m') }}</b> {{ e.titulo }}{% if e.situacao == 'previsto' %} <em class="muted">(previsto)</em>{% endif %}</span><b>{{ e.valor|rs }}</b></a>{% endfor %}
+    {% if f.saidas|length > 6 %}<div class="muted" style="font-size:.85rem;padding-top:4px">+ {{ f.saidas|length - 6 }} outro(s)</div>{% endif %}
+    <div class="dash-row total"><span><b>Total em 30 dias</b></span><b>{{ f.a_pagar|rs }}</b></div>
+    {% if a.aprovar and a.aprovar.banco %}<a href="/financeiro/pagar" style="display:inline-block;margin-top:8px;font-weight:700">{{ a.aprovar.banco }} pagamento(s) esperando aprovação no banco →</a>{% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+
+{% set c = d.chamados %}
+<section class="dash-kpis" aria-label="Chamados">
+  {% if c.erro %}<div class="k">{{ falhou() }}</div>{% else %}
+  <a class="k" href="/"><small>Chamados abertos</small><b>{{ c.abertos }}</b><span>{{ c.aprovacao }} aguardando aprovação · {{ c.pendentes }} pendente(s)</span></a>
+  <a class="k" href="/indicadores"><small>SLA de solução · {{ periodos[periodo]|lower }}</small><b>{{ (c.sla_pct|round|int ~ '%') if c.sla_pct is not none else '—' }}</b><span>{{ c.abertos_periodo }} chamado(s) aberto(s) no período</span></a>
+  <a class="k" href="/indicadores"><small>Tempo médio de solução</small><b>{{ c.tempo_medio or '—' }}</b><span>horário comercial do cliente</span></a>
+  <a class="k" href="/indicadores"><small>Satisfação</small><b>{{ (c.satisfacao|string|replace('.', ',') ~ ' ★') if c.satisfacao else '—' }}</b><span>{{ c.respostas }} resposta(s) no período</span></a>
+  <a class="k" href="/preventivas"><small>Preventivas do mês</small><b>{{ c.prev_feitas }} de {{ c.prev_total }}</b><span>{{ c.prev_total - c.prev_feitas }} a concluir</span></a>
+  {% endif %}
+</section>
+
+<div class="dash-linha">
+  <section class="card dash-col">
+    <h2>Chamados por técnico <a href="/">Painel</a></h2>
+    {% if c.erro %}{{ falhou() }}{% elif not c.por_tecnico %}<p class="muted">Nenhum chamado com técnico no período.</p>{% else %}
+    {% for t in c.por_tecnico %}<div class="dash-tec"><div><span>{{ t.nome }}</span><span>{{ t.fechados }} fechado(s) · {{ t.abertos }} aberto(s)</span></div>
+      <div class="bar" aria-hidden="true"><i style="width:{{ t.pct }}%"></i><i class="ab" style="width:{{ t.pct_ab }}%"></i></div></div>{% endfor %}
+    <div class="dash-legenda"><span><i style="background:#F2560C"></i>Fechados no período</span><span><i style="background:#F8B48F"></i>Abertos agora</span></div>
+    {% endif %}
+  </section>
+  {% if d.admin %}{% set r = d.rentabilidade %}
+  <section class="card dash-col">
+    <h2>Clientes mais rentáveis · mês <a href="/financeiro/rentabilidade">Rentabilidade</a></h2>
+    {% if r.erro %}{{ falhou() }}{% elif not r.melhores and not r.piores %}<p class="muted">Sem receita lançada neste mês ainda.</p>{% else %}
+    {% for x in r.melhores %}<div class="dash-row"><span>{{ x.nome }}</span><span><b>{{ (x.resultado + x.avulso)|rs }}</b>{% if x.margem is not none %} · margem {{ x.margem|round|int }}%{% endif %}</span></div>{% endfor %}
+    {% for x in r.piores %}<div class="dash-row"><span>{{ x.nome }}</span><span class="dn">{{ x.resultado|rs }} · custo acima do contrato</span></div>{% endfor %}
+    {% endif %}
+  </section>
+  {% set ct = d.contratos %}
+  <section class="card dash-col">
+    <h2>Contratos <a href="/financeiro/contratos">Ver</a></h2>
+    {% if ct.erro %}{{ falhou() }}{% else %}
+    <div class="dash-row"><span>Ativos</span><b>{{ ct.ativos }}</b></div>
+    <a class="dash-row" href="/financeiro/contratos"><span>Reajuste a fazer</span><b class="{{ 'dn' if ct.reajuste }}">{{ ct.reajuste }}</b></a>
+    <div class="dash-row"><span>Terminam em 60 dias</span><b>{{ ct.vencendo }}</b></div>
+    <div class="dash-row"><span>Encerrados no ano</span><b>{{ ct.cancelados }}</b></div>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+
+<div class="dash-grade">
+  {% set m = d.monitoramento %}
+  <section class="card">
+    <h2>Monitoramento <a href="/topologia">Topologia</a></h2>
+    {% if m.erro %}{{ falhou() }}{% elif not m.total %}<p class="muted">Nenhum equipamento monitorado{{ ' deste cliente' if f_cliente }}.</p>{% else %}
+    <div style="display:flex;align-items:center;gap:16px">
+      <svg viewBox="0 0 42 42" width="92" height="92" role="img" aria-label="{{ m.pct }}% online"><circle cx="21" cy="21" r="16" fill="none" stroke="#F0D4D2" stroke-width="6"/><circle cx="21" cy="21" r="16" fill="none" stroke="#1E7A45" stroke-width="6" pathLength="100" stroke-dasharray="{{ m.arco }} 100" transform="rotate(-90 21 21)"/></svg>
+      <div style="line-height:1.6"><b style="font-size:1.35rem">{{ m.pct }}% online</b><br>{{ m.online }} de {{ m.total }} equipamentos{% if m.offline %}<br><a class="dn" href="/inventario/ocorrencias">{{ m.offline }} offline</a> em {{ m.unidades_off }} unidade(s){% endif %}</div>
+    </div>{% endif %}
+  </section>
+  {% if d.compras %}{% set cp = d.compras %}
+  <section class="card">
+    <h2>Compras e estoque <a href="/compras">Compras</a></h2>
+    {% if cp.erro %}{{ falhou() }}{% else %}
+    <a class="dash-row" href="/compras?aba=solicitacoes&status=solicitada"><span>Pedidos a aprovar</span><b>{{ cp.aprovar }}</b></a>
+    <a class="dash-row" href="/compras?aba=compras&status=comprada"><span>Compras a receber</span><b>{{ cp.receber }}</b></a>
+    <a class="dash-row" href="/compras/notas-sefaz"><span>Notas da SEFAZ a lançar</span><b>{{ cp.notas }}</b></a>
+    <a class="dash-row" href="/estoque"><span>Peças abaixo do mínimo</span><b class="{{ 'dn' if cp.baixo }}">{{ cp.baixo }}</b></a>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if d.admin %}{% set fs = d.fiscal %}
+  <section class="card">
+    <h2>Fiscal · mês</h2>
+    {% if fs.erro %}{{ falhou() }}{% else %}
+    <a class="dash-row" href="/financeiro/notas"><span>NFS-e emitidas</span><b>{{ fs.nfse_qtd }} · {{ fs.nfse_valor|rs }}</b></a>
+    <a class="dash-row" href="/financeiro/nfe"><span>NF-e de produtos</span><b>{{ fs.nfe_qtd }} · {{ fs.nfe_valor|rs }}</b></a>
+    <div class="dash-row"><span>Rejeitadas para corrigir</span><b class="{{ 'dn' if fs.rejeitadas }}">{{ fs.rejeitadas }}</b></div>
+    <div class="dash-row"><span>Imposto estimado (Simples)</span><b>{% if fs.imposto is not none %}{{ fs.imposto|rs }}{% else %}<a href="/admin/configuracoes#dashboard" style="font-weight:400">informar alíquota</a>{% endif %}</b></div>
+    {% endif %}
+  </section>
+  {% set h = d.rh %}
+  <section class="card">
+    <h2>Equipe · RH <a href="/rh/folha">Folha</a></h2>
+    {% if h.erro %}{{ falhou() }}{% else %}
+    <div class="dash-row"><span>Folha de {{ h.comp }} ({{ h.pessoas }})</span><b>{{ h.liquido|rs }}</b></div>
+    <div class="dash-row"><span>Salários pagos</span><b>{{ h.pagos }} de {{ h.pessoas }}</b></div>
+    <div class="dash-row"><span>Adiantamentos pagos no mês</span><b>{{ h.adiantamentos|rs }}</b></div>
+    {% if h.agendados %}<a class="dash-row" href="/rh/folha#agendados"><span>Pix agendados</span><b>{{ h.agendados }} · {{ h.agendados_valor|rs }}</b></a>{% endif %}
+    {% for b in h.beneficios %}<a class="dash-row" href="/rh/beneficios"><span>{{ b.nome }}</span><b>{{ b.direito }} de {{ b.total }} com direito</b></a>{% endfor %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

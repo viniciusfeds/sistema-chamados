@@ -1896,3 +1896,4 @@ from . import rotas_planilha_pagamentos  # noqa: E402,F401
 from . import rotas_beneficios  # noqa: E402,F401
 from . import rotas_compras  # noqa: E402,F401
 from . import rotas_topologia  # noqa: E402,F401
+from . import rotas_dashboard  # noqa: E402,F401

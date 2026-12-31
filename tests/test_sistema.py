@@ -4743,3 +4743,49 @@ def test_nfe_textos_no_formato_do_leiaute():
         "Amplificador de Potência PQAP-6350 Proeletronic - 35 dB \"novo\"..."
     assert nfe._limpo("Câmera Ⅱ ½", 60) == "Câmera II ½" or nfe._limpo("Câmera Ⅱ ½", 60).startswith("Câmera")
     assert nfe._email("sem email") == "" and nfe._email("") == ""
+
+
+def test_dashboard_numeros_da_empresa():
+    from datetime import timedelta as td
+    from app import dashboard as D
+    from app.models import ClienteFiscal, ContaPagar, Titulo
+    hoje = date.today()
+    with SessionLocal() as db:
+        cf = db.scalars(select(ClienteFiscal)).first()
+        db.add_all([Titulo(cliente_fiscal_id=cf.id if cf else None, descricao="Dash recebido", parcela=1, total_parcelas=1,
+                           valor=150000, vencimento=hoje, status="pago", pago_em=hoje, valor_pago=150000),
+                    Titulo(cliente_fiscal_id=cf.id if cf else None, descricao="Dash vencido", parcela=1, total_parcelas=1,
+                           valor=43800, vencimento=hoje - td(days=5), status="aberto"),
+                    ContaPagar(descricao="Dash luz", fornecedor="Enel Dash", valor=41200, vencimento=hoje + td(days=3)),
+                    ContaPagar(descricao="Dash pago", fornecedor="Fornecedor Dash", valor=20000, vencimento=hoje,
+                               status="pago", pago_em=hoje, valor_pago=20000)])
+        db.commit()
+    adm = entrar("admin@t.com")
+    for per in D.PERIODOS:
+        pg = adm.get(f"/dashboard?periodo={per}").text
+        assert "Não deu para calcular" not in pg, per
+        assert "Fluxo de caixa" in pg and "Próximos pagamentos" in pg and "Chamados por técnico" in pg
+    pg = adm.get("/dashboard").text
+    with SessionLocal() as db:
+        u_adm = db.scalar(select(Usuario).where(Usuario.email == "admin@t.com"))
+        dd = D.montar(db, u_adm, hoje, "mes")
+        assert any(e["titulo"] == "Enel Dash" for e in dd["financeiro"]["saidas"])
+        assert dd["financeiro"]["faturamento"] >= 150000 and dd["atencao"]["vencidos_valor"] >= 43800
+        assert dd["fluxo"]["meses"][-1]["saidas"] >= 20000 and len(dd["fluxo"]["meses"]) == 6
+    if os.environ.get("DASH_OUT"):
+        open(os.environ["DASH_OUT"], "w", encoding="utf-8").write(pg)
+    assert "título(s) de clientes vencido(s)" in pg and "Receita recorrente" in pg
+    assert "Monitoramento" in pg and "Fiscal · mês" in pg and "Equipe · RH" in pg and "informar alíquota" in pg
+    assert 'href="/dashboard"' in pg
+    with SessionLocal() as db:
+        cid = db.scalar(select(Unidade.cliente_id).where(Unidade.id == IDS["torre"]))
+    pg = adm.get(f"/dashboard?periodo=90&cliente={cid}").text
+    assert "Não deu para calcular" not in pg and "Saídas não são separadas por cliente" in pg
+    # o intervalo de comparação é do mesmo tamanho
+    ini, fim, aini, afim, _ = D.intervalo("mes", date(2026, 3, 31))
+    assert (ini, aini, afim) == (date(2026, 3, 1), date(2026, 2, 1), date(2026, 2, 28))
+    # técnico vê operação, nunca o financeiro
+    tec = entrar("tec@t.com")
+    pg = tec.get("/dashboard").text
+    assert "Chamados abertos" in pg and "Monitoramento" in pg
+    assert "A receber" not in pg and "Fluxo de caixa" not in pg and "Equipe · RH" not in pg
