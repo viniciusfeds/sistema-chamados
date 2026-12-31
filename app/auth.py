@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import secrets
+import time
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -31,6 +32,56 @@ class PrecisaLogin(Exception):
     pass
 
 
+# ------------------------------------------------------------------ tempo de sessão
+def relogio() -> float:
+    return time.time()
+
+
+def _limites():
+    from . import config
+    try:
+        inat = max(int(config.SESSAO_INATIVIDADE_MIN or 0), 0)
+    except (TypeError, ValueError):
+        inat = 0
+    try:
+        maxh = max(float(config.SESSAO_MAXIMA_HORAS or 0), 0)
+    except (TypeError, ValueError):
+        maxh = 0
+    return inat * 60, int(maxh * 3600)
+
+
+def _conta_como_uso(request) -> bool:
+    """Clique, envio de formulário ou abertura de página renovam a sessão; as consultas automáticas que as telas
+    fazem sozinhas (contadores, avisos, relógio) não — senão uma aba esquecida aberta nunca encerraria."""
+    if request.method != "GET":
+        return not request.url.path.startswith("/sessao/")
+    return "text/html" in (request.headers.get("accept") or "")
+
+
+def sessao_restante(request) -> int | None:
+    """Segundos até a sessão encerrar (None = sem limite)."""
+    inat, maxs = _limites()
+    agora = relogio()
+    restos = []
+    if inat:
+        restos.append(request.session.get("ua", agora) + inat - agora)
+    if maxs:
+        restos.append(request.session.get("li", agora) + maxs - agora)
+    return int(min(restos)) if restos else None
+
+
+def sessao_expirada(request) -> bool:
+    agora = int(relogio())
+    request.session.setdefault("li", agora)
+    restante = sessao_restante(request)
+    if restante is not None and restante <= 0:
+        return True
+    if _conta_como_uso(request) and agora - request.session.get("ua", 0) >= 20:   # grava no máx. a cada 20 s
+        request.session["ua"] = agora
+    request.session.setdefault("ua", agora)
+    return False
+
+
 class Precisa2FA(Exception):
     """A regra de segurança exige dupla etapa e a pessoa ainda não configurou: só Minha conta fica liberada."""
 
@@ -48,6 +99,10 @@ def usuario_atual(request: Request, db: Session = Depends(get_db)) -> Usuario:
     if not u or not u.ativo:
         request.session.pop("uid", None)         # mantém uma segunda etapa em andamento (pre_uid)
         request.session.pop("sv", None)
+        raise PrecisaLogin()
+    if sessao_expirada(request):
+        request.session.clear()
+        request.session["flash"] = {"msg": "Sua sessão foi encerrada por inatividade. Entre de novo.", "tipo": "aviso"}
         raise PrecisaLogin()
     sv = request.session.get("sv")               # senha trocada (por ele ou pelo admin): derruba as outras sessões
     if sv is None:

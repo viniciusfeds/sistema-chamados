@@ -49,6 +49,11 @@ SECOES = [
         Campo("EXIGIR_DUPLA_ETAPA", "Exigir dupla etapa de", "escolha",
               "Quem estiver nesse grupo e ainda não configurou só consegue abrir Minha conta até configurar.",
               opcoes={"nao": "Ninguém (opcional)", "admin": "Administradores", "equipe": "Administradores e técnicos"}),
+        Campo("SESSAO_INATIVIDADE_MIN", "Encerrar a sessão depois de quantos minutos sem uso", "int",
+              "Sem clicar, digitar ou abrir página nesse tempo, o sistema sai sozinho e pede o login de novo. Um "
+              "minuto antes aparece o aviso “Continuar conectado”. 0 = não encerra.", minimo=0, maximo=1440),
+        Campo("SESSAO_MAXIMA_HORAS", "Duração máxima da sessão (horas), mesmo em uso", "num",
+              "Depois desse tempo do login, pede para entrar de novo. 0 = sem limite.", minimo=0, maximo=720),
     ]),
     ("chamados", "Chamados", "Prazo sem nova ação para o chamado aparecer como parado, e limites de fotos.", [
         Campo("ALERTA_HORAS_URGENTE", "Parado após (h) — Urgente", "int", minimo=1, maximo=720),

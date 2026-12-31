@@ -154,6 +154,8 @@ IA_ASSISTENTE = os.environ.get("IA_ASSISTENTE", "0") == "1"              # assis
 IA_CHAVE = os.environ.get("IA_CHAVE", "")                                  # chave da API da Anthropic
 IA_MODELO = os.environ.get("IA_MODELO", "claude-sonnet-5-5")
 PAGAR_AVISO_DIAS = int(os.environ.get("PAGAR_AVISO_DIAS", "5"))       # amarelo: vence em até N dias
+SESSAO_INATIVIDADE_MIN = int(os.environ.get("SESSAO_INATIVIDADE_MIN", "60"))   # 0 = não encerra por inatividade
+SESSAO_MAXIMA_HORAS = float(os.environ.get("SESSAO_MAXIMA_HORAS", "0"))     # 0 = sem limite total
 DASH_ALIQUOTA_SIMPLES = float(os.environ.get("DASH_ALIQUOTA_SIMPLES", "0"))   # % para o imposto estimado no dashboard
 COMPRAS_LIMITE_APROVACAO = float(os.environ.get("COMPRAS_LIMITE_APROVACAO", "300"))  # R$: até isso não precisa aprovar
 COMPRAS_PRAZO_COTACAO = int(os.environ.get("COMPRAS_PRAZO_COTACAO", "3"))              # dias para responder

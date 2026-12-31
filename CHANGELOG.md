@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 1.50.0 — 2026-12-31
+- **Tempo de sessão** (Configurações → Segurança do acesso):
+  - **Encerrar depois de X minutos sem uso** (padrão 60; 0 = não encerra). Sem clicar, digitar ou abrir página nesse
+    tempo, o sistema sai sozinho e pede o login de novo, com o aviso “Sua sessão foi encerrada por inatividade”
+  - Um minuto antes aparece a janela **“Continuar conectado”** (ou “Sair agora”)
+  - Digitar ou clicar na página conta como uso (quem está escrevendo um chamado longo não cai); as consultas
+    automáticas das telas (contador de ocorrências, avisos) não contam, então uma aba esquecida aberta encerra
+  - Várias abas: o uso em uma vale para as outras
+  - **Duração máxima da sessão** (horas, mesmo em uso; 0 = sem limite)
+
 ## 1.49.1 — 2026-12-31
 - Correção do cadastro do Face ID / digital / Windows Hello: “Unexpected client data origin https://…, expected
   http://…”. Atrás do Cloudflare o Nexus recebe o acesso como http; agora reconhece que o navegador está em https

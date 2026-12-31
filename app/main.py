@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import agentes, ajustes, avisos, config, fotos, inventario, monitor, ocorrencias, pdf, regras, sla, whatsapp
+from . import auth as _auth  # noqa: E402
 from .auth import (Precisa2FA, PrecisaLogin, SoPonto, limite_publico, checar_csrf, conferir_senha, csrf_token, hash_senha, pode_usar_unidade,
                    pode_ver, so_admin, so_equipe, usuario_atual)
 from .db import criar_tabelas, get_db
@@ -109,7 +110,8 @@ def render(request, nome, **ctx):
         from .db import SessionLocal
         with SessionLocal() as _db:
             ctx["alerta_oc"] = ocorrencias.contagem(_db)
-    ctx.update(request=request, csrf=csrf_token(request),
+    from .auth import sessao_restante
+    ctx.update(request=request, csrf=csrf_token(request), sessao_restante=sessao_restante(request),
                flash=request.session.pop("flash", None))
     return tpl.TemplateResponse(request, nome, ctx)
 
@@ -369,7 +371,7 @@ def login(request: Request, email: str = Form(...), senha: str = Form(...), next
         from .rotas_seguranca import iniciar_segunda_etapa
         return iniciar_segunda_etapa(request, u, next)
     request.session.clear()                       # sessão nova a cada login (evita fixação de sessão)
-    request.session.update(uid=u.id, sv=u.senha_hash[-12:])
+    request.session.update(uid=u.id, sv=u.senha_hash[-12:], li=int(_auth.relogio()), ua=int(_auth.relogio()))
     return voltar(_destino(next, "/"))
 
 
@@ -1902,3 +1904,4 @@ from . import rotas_beneficios  # noqa: E402,F401
 from . import rotas_compras  # noqa: E402,F401
 from . import rotas_topologia  # noqa: E402,F401
 from . import rotas_dashboard  # noqa: E402,F401
+from . import rotas_sessao  # noqa: E402,F401

@@ -4804,3 +4804,46 @@ def test_origem_https_atras_do_cloudflare(monkeypatch):
     assert doisfatores.rp_id(req({})) == "app.tecnosit.com.br"
     monkeypatch.setattr(config, "URL_PUBLICA", "")
     assert doisfatores.origem(req({"x-forwarded-proto": "https"})) == "https://app.tecnosit.com.br"
+
+
+def test_sessao_encerra_por_inatividade(monkeypatch):
+    import time as _t
+    from app import auth, config
+    monkeypatch.setattr(config, "SESSAO_INATIVIDADE_MIN", 10)
+    monkeypatch.setattr(config, "SESSAO_MAXIMA_HORAS", 0)
+    c = entrar("admin@t.com")
+    agora = [_t.time()]
+    monkeypatch.setattr(auth, "relogio", lambda: agora[0])
+    pg = c.get("/dashboard", headers={"Accept": "text/html"}).text
+    assert 'id="sessao-aviso"' in pg and "Continuar conectado" in pg
+    assert 540 < c.get("/sessao/estado").json()["restante"] <= 600
+    # consultas automáticas (contadores) não renovam
+    agora[0] += 400
+    c.get("/inventario/ocorrencias/contagem")
+    assert c.get("/sessao/estado").json()["restante"] <= 200
+    # "Continuar conectado" renova
+    r = c.post("/sessao/renovar", data={"csrf": _csrf(c.get("/conta").text)})
+    assert r.json()["restante"] > 590
+    # abrir uma página também renova
+    agora[0] += 500
+    c.get("/", headers={"Accept": "text/html"})
+    assert c.get("/sessao/estado").json()["restante"] > 590
+    # 10 minutos sem uso: encerra e pede login com aviso
+    agora[0] += 601
+    r = c.get("/dashboard", headers={"Accept": "text/html"})
+    assert "/login" in str(r.url) and "encerrada por inatividade" in r.text
+    assert "/login" in str(c.get("/", headers={"Accept": "text/html"}).url)
+    # duração máxima, mesmo em uso
+    monkeypatch.setattr(config, "SESSAO_INATIVIDADE_MIN", 0)
+    monkeypatch.setattr(config, "SESSAO_MAXIMA_HORAS", 1)
+    c2 = entrar("admin@t.com")
+    for _ in range(4):
+        agora[0] += 1000
+        r = c2.get("/", headers={"Accept": "text/html"})
+    assert "/login" in str(r.url)
+    # 0 e 0: sem limite e sem aviso na página
+    monkeypatch.setattr(config, "SESSAO_MAXIMA_HORAS", 0)
+    c3 = entrar("admin@t.com")
+    agora[0] += 10 ** 6
+    pg = c3.get("/dashboard", headers={"Accept": "text/html"}).text
+    assert "Dashboard" in pg and 'id="sessao-aviso"' not in pg and c3.get("/sessao/estado").json()["restante"] is None

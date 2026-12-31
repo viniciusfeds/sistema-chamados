@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import doisfatores as df
+from . import auth as _auth  # noqa: E402
 from .auth import checar_csrf, conferir_senha, limite_publico, so_admin, usuario_atual
 from .db import get_db
 from .main import _destino, _ip, app, flash, render, voltar
@@ -31,7 +32,7 @@ def entrar(request, u, destino="/"):
     """Conclui o login (sessão nova)."""
     aviso = request.session.get("flash")
     request.session.clear()
-    request.session.update(uid=u.id, sv=u.senha_hash[-12:])
+    request.session.update(uid=u.id, sv=u.senha_hash[-12:], li=int(_auth.relogio()), ua=int(_auth.relogio()))
     if aviso:
         request.session["flash"] = aviso
     return voltar(_destino(destino, "/"))

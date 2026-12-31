@@ -219,5 +219,53 @@ function recolherMenu() {
 {% if u is defined and u and u.papel == 'admin' and config.IA_ASSISTENTE and not request.url.path.startswith('/assistente') %}
 <a class="assist-flutuante" href="/assistente" title="Assistente por voz" aria-label="Assistente por voz"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg></a>
 {% endif %}
+{% if u is defined and u and (config.SESSAO_INATIVIDADE_MIN|int > 0 or config.SESSAO_MAXIMA_HORAS|float > 0) %}
+<div id="sessao-aviso" class="sessao-aviso" role="alertdialog" aria-labelledby="sessao-tit" aria-describedby="sessao-txt" hidden>
+  <div class="sessao-caixa">
+    <h2 id="sessao-tit">Sua sessão vai encerrar</h2>
+    <p id="sessao-txt">Por segurança, o sistema sai sozinho em <b id="sessao-seg">60</b> segundos sem uso.</p>
+    <div class="acoes-orc"><button type="button" class="btn" id="sessao-continuar">Continuar conectado</button><a class="btn sec" href="/sair">Sair agora</a></div>
+  </div>
+</div>
+<script>
+(function () {
+  var csrf = {{ csrf|tojson }}, fim = Date.now() + {{ (sessao_restante or 0)|int }} * 1000, ultimoEnvio = Date.now(), timer = null;
+  var aviso = document.getElementById('sessao-aviso'), seg = document.getElementById('sessao-seg');
+  function aplicar(d) { if (d && d.restante !== null && d.restante !== undefined) fim = Date.now() + d.restante * 1000; }
+  function renovar() {
+    ultimoEnvio = Date.now();
+    var f = new FormData(); f.append('csrf', csrf);
+    return fetch('/sessao/renovar', {method: 'POST', body: f, credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { aplicar(d); fechar(); }).catch(function () {});
+  }
+  function consultar() {
+    return fetch('/sessao/estado', {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.ok && r.headers.get('content-type').indexOf('json') >= 0 ? r.json() : {restante: 0}; })
+      .then(aplicar).catch(function () {});
+  }
+  function fechar() { aviso.hidden = true; }
+  // digitando ou clicando nesta página (sem trocar de página) também conta como uso
+  ['keydown', 'click', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (aviso.hidden && Date.now() - ultimoEnvio > 120000) renovar();
+    }, {passive: true});
+  });
+  document.getElementById('sessao-continuar').onclick = renovar;
+  setInterval(function () {
+    var falta = Math.round((fim - Date.now()) / 1000);
+    if (falta <= 75 && falta > 0 && aviso.hidden) {
+      consultar().then(function () {          // outra aba pode ter renovado
+        var f2 = Math.round((fim - Date.now()) / 1000);
+        if (f2 <= 65 && f2 > 0) { aviso.hidden = false; document.getElementById('sessao-continuar').focus(); }
+      });
+    }
+    if (!aviso.hidden) seg.textContent = Math.max(falta, 0);
+    if (falta <= 0) {
+      consultar().then(function () { if (fim - Date.now() <= 0) location.reload(); else fechar(); });
+    }
+  }, 5000);
+})();
+</script>
+{% endif %}
 </body>
 </html>
